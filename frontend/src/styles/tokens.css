@@ -1,0 +1,25 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700&family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  color-scheme: dark;
+  --space-950: #070B18;
+  --space-900: #0B1024;
+  --space-800: #121B35;
+  --space-700: #1B2A4A;
+  --nebula-blue: #2457A6;
+  --energy-cyan: #43D9F2;
+  --plasma-violet: #9A7BFF;
+  --ion-magenta: #D66BFF;
+  --success: #55D6A2;
+  --warning: #FFBE62;
+  --danger: #FF647C;
+  --text-primary: #F4F7FF;
+  --text-secondary: #AAB6D0;
+  --text-muted: #71809F;
+  --border-subtle: #283653;
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --content-max: 1200px;
+  --font-display: 'Orbitron', Arial, sans-serif;
+  --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+}
