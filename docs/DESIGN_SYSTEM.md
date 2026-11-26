@@ -6,13 +6,15 @@
 
 The PDF does **not** specify exact hex values or a component library. The palette and component tokens below are an implementation proposal derived from its deep-blue/cyan/violet art direction. Validate contrast and tune values during UI implementation.
 
+The project is a **frontend-only** browser game: every screen reads from the local save (browser `localStorage`). There are no server-account, admin or backend-driven screens.
+
 ## 2. Experience principles
 
 1. **Combat clarity first:** enemy projectiles, player health, boss telegraphs and objectives must remain readable.
 2. **Strong hierarchy:** primary action (Play/Continue, Start Mission, Claim) stands out; secondary navigation is quieter.
 3. **Game-like, not a poster:** home screen combines animated cosmic background and ship hero artwork with real interactive dashboard controls.
-4. **Consistent economy display:** Credits, Energy Cores, XP and VELoop Reward Coins use distinct labels/icons and never imply interchangeable value.
-5. **Reward transparency:** show base reward, optional ad bonus, limits/eligibility and clear decline action.
+4. **Consistent economy display:** Credits, Energy Cores, XP and VELoop Reward Coins (a demo currency with no real-world value) use distinct labels/icons and never imply interchangeable value.
+5. **Reward transparency:** show base reward, optional bonus, a clear "Demo reward" label on simulated rewards, limits/eligibility and a clear decline action.
 6. **Responsive by design:** dashboard and hangar adapt to narrow screens; gameplay controls remain reachable.
 7. **Original assets:** do not use the reference game's logos, ships, enemies, layouts, audio or screenshots.
 
@@ -44,7 +46,7 @@ Font families are not prescribed by the assignment. See `TYPOGRAPHY_FONT_SPECIFI
 
 - Display face: game title, sector title, boss/mission callouts.
 - UI sans: navigation, body, form labels, buttons and help.
-- Numeric/tabular style: wallet balances, XP, timers, score and stats.
+- Numeric/tabular style: wallet balances, XP, timers, score, lives and stats.
 - Use uppercase selectively for compact sci-fi labels; body copy remains sentence case.
 - Avoid overly wide tracking in long paragraphs.
 
@@ -82,7 +84,7 @@ Use a centered content container with a practical maximum width (proposed 1440px
 - Persistent game identity and primary navigation.
 - Player summary/wallet strip in dashboard contexts.
 - Active route has a visible state, not color alone.
-- Admin navigation is separate and only rendered for authorized admins.
+- No admin or server-account navigation. The profile menu offers the local profile, settings and Reset local progress.
 
 ### Buttons
 - Primary: high-contrast cyan/blue treatment; used for the main next action.
@@ -102,15 +104,15 @@ Use a centered content container with a practical maximum width (proposed 1440px
 ### Data display
 - XP bar includes current/next-level values.
 - Wallet values show currency label and consistent icon.
-- Health/shield indicators are high visibility during combat.
+- Health/shield indicators are high visibility during combat. Lives remaining are shown as icons plus a number, never by color alone.
 - Boss bar is visually distinct and does not obscure the play area.
-- Leaderboard shows rank, display name, score and tie-break context.
+- Local high-score list shows rank, display name, score, mission and date, and states that scores are stored on this device only.
 
 ### Forms and dialogs
 - Labels always visible; validation messages near fields.
-- Auth forms return useful errors without leaking account/security details.
+- The Sign Up form asks only for a display name (no password); validation messages appear inline near the field. Do not imply the profile is secure or synced.
 - Confirm purchases with item, price, currency and resulting effect.
-- Revive dialog shows remaining revive eligibility and a non-ad alternative.
+- Continue dialog shows remaining continue eligibility, an Energy Cores option as a non-ad alternative, and a visible "Demo reward — no real ad" label on any simulated reward clip.
 
 ## 8. Screen composition
 
@@ -118,10 +120,10 @@ Use a centered content container with a practical maximum width (proposed 1440px
 - Animated cosmic background with original spaceship hero art.
 - Player level and XP progress.
 - Selected ship preview.
-- Credits, Energy Cores and eligible VELoop Reward Coins shown separately.
+- Credits, Energy Cores and VELoop Reward Coins (demo) shown separately.
 - Primary Play/Continue Mission action.
 - Campaign/sector shortcut.
-- Navigation/cards for Hangar, Power-Ups, Daily Missions, Daily Rewards, Achievements, Leaderboard, Reward Center and Settings.
+- Navigation/cards for Hangar, Power-Ups, Daily Missions, Daily Rewards, Achievements, Local High Scores, Reward Center and Settings.
 
 ### Campaign
 - Sector selector with distinct original visual identity.
@@ -130,14 +132,14 @@ Use a centered content container with a practical maximum width (proposed 1440px
 
 ### Gameplay
 - Phaser canvas is the dominant region.
-- HUD: health, shield, score, objective progress, wave and boss health.
+- HUD: health, shield, lives, score, objective progress, wave and boss health.
 - Pause and power-up controls remain accessible.
 - Do not let particles, screen shake or overlays hide hostile projectiles.
 
-### Result / failure
+### Result / Game Over
 - Mission result, score/statistics, stars, standard rewards and unlocks.
-- Optional ad bonus is separate and clearly optional.
-- Failure screen: Watch Ad & Revive (if eligible), Restart, Return to Hangar.
+- Optional bonus (simulated reward) is separate, clearly labelled and clearly optional.
+- Game Over screen: Continue (reward-based, if eligible), Retry Mission, Return to Hangar.
 
 ### Hangar and inventory
 - Strong ship/power-up artwork; readable stat comparisons.
@@ -147,12 +149,13 @@ Use a centered content container with a practical maximum width (proposed 1440px
 ### Wallet / reward centre
 - Currency balance separated by type.
 - Transaction and reward history with source, amount, status and time.
-- Distinguish ordinary game currencies from platform-eligible rewards.
+- Mark VELoop Reward Coins as a demo currency with no real-world value or redemption.
 
-### Admin
-- Separate layout and authorization.
-- Filters for opportunities, verified/completed/failed/rejected ads, reward grants, Credits in/out and user-level audit.
-- Analytics charts must be computed from event/ledger data.
+### Settings and local data
+- Audio volumes, reduced-motion preference and gameplay help.
+- Reset local progress dialog: states exactly what will be erased, one destructive primary action and an explicit Cancel.
+- Visible storage warning when progress cannot be saved (private mode, blocked or full storage).
+- Optional save export/import.
 
 ## 9. Interaction and motion
 

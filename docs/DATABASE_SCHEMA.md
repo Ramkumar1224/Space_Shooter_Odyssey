@@ -1,297 +1,333 @@
-# Database Schema — PostgreSQL (Supabase)
+# Local Data Structure — Browser localStorage
+
+> The filename `DATABASE_SCHEMA.md` is kept so existing links and the documentation set stay stable. There is **no database** in this project. This file specifies how SPACE SHOOTER ODYSSEY stores player data in the browser's `localStorage`.
 
 ## 1. Purpose and conventions
 
-This is a **proposed relational schema** for the supplied SPACE SHOOTER ODYSSEY feature set. The assignment PDF lists recommended model boundaries but does not prescribe exact SQL columns or DDL. The schema below translates those model boundaries into PostgreSQL tables suitable for Spring Data JPA/Hibernate.
+This is a **proposed data specification** for the frontend-only feature set. The assignment lists model boundaries (profile, progress, ships, wallet, inventory, engagement) but does not prescribe storage details. The structures below translate those boundaries into JSON documents.
 
-- PostgreSQL is the source of truth; do not persist wallet authority only in browser storage.
-- Use UUID primary keys for user-owned/runtime records; use stable text keys for authored catalogue content such as `mission_id`, `ship_id` and `powerup_id`.
-- Use `timestamptz` for event times and UTC in storage. Apply one documented server-side timezone/reset policy for daily systems.
-- Use `numeric(19,4)` or integer minor units for currency amounts; do not use floating-point for balances.
-- Use `bigint` for score/XP counters where appropriate.
-- Use optimistic locking (`version`) for frequently updated aggregate rows, plus transactions/row locks for spending.
-- Store structured mission/configuration payloads as `jsonb` only where flexible content is valuable; keep query-critical relationships and constraints relational.
-- Use Flyway or Liquibase migrations. Production Hibernate setting should validate the schema, not silently recreate it.
+- `localStorage` stores strings only; every value is JSON via `JSON.stringify` / `JSON.parse`.
+- All keys use the prefix `sso.v1.` (`sso` = SPACE SHOOTER ODYSSEY, `v1` = storage generation).
+- Each document carries its own `schemaVersion` (integer) so it can be migrated.
+- Only **player-owned, changing data** is stored. Static catalogue content (missions, ships, power-ups, achievements, daily templates, events, prices, rewards) lives in source files under `frontend/src/data/` and `frontend/src/config/` and is referenced by stable text IDs.
+- Stable text IDs for catalogue items: e.g. `orion-01` (mission), `ship-…` (ship), `shield-pulse` (power-up). IDs are illustrative until the catalogue is written.
+- Run and transaction IDs are UUIDs from `crypto.randomUUID()`.
+- Timestamps are UTC ISO-8601 strings (e.g. `2026-11-26T10:15:30.000Z`).
+- Daily systems use a **device-local calendar date key** `YYYY-MM-DD` (`dateKey`).
+- Currency, XP, scores and counters are **non-negative integers**. Never store floating-point balances.
+- Derived values are **not** stored: player level (derived from `xp`), mission status `LOCKED`/`AVAILABLE` (derived from completion data and unlock rules) and total ships owned.
+- All reads and writes go through one module, `frontend/src/services/storage`. No component or Phaser scene calls `localStorage` directly.
 
-## 2. Entity relationship overview
+## 2. Keys overview
+
+| Key | Contents | Written when |
+|---|---|---|
+| `sso.v1.save` | The main save document: profile, stats, wallet, transactions, missions, ships, inventory, history, high scores, engagement, reward log | On meaningful changes (sign-up, purchase, claim, mission end) |
+| `sso.v1.settings` | Audio and control preferences (device preferences; may exist before sign-up) | When a setting changes |
+| `sso.v1.run` | Optional checkpoint of the active run for refresh recovery | At wave checkpoints; cleared when the run ends |
+
+The save document is deliberately **one key** so a purchase or reward (which touches wallet, ships and transactions) is a single write. `localStorage` has no multi-key transactions, so splitting these into separate keys could leave them out of sync.
+
+## 3. Structure overview
 
 ```mermaid
-erDiagram
-  app_user ||--|| player_profile : owns
-  app_user ||--o{ player_ship : owns
-  ship ||--o{ player_ship : catalogue
-  app_user ||--o{ game_session : plays
-  mission ||--o{ game_session : launches
-  app_user ||--o{ player_mission_progress : progresses
-  mission ||--o{ player_mission_progress : tracks
-  app_user ||--|| player_wallet : has
-  player_wallet ||--o{ wallet_transaction : ledger
-  app_user ||--o{ reward_transaction : receives
-  app_user ||--o{ ad_opportunity : requests
-  game_session ||--o{ ad_opportunity : context
-  app_user ||--o{ player_inventory : owns
-  power_up ||--o{ player_inventory : item
-  app_user ||--o{ player_achievement : earns
-  achievement ||--o{ player_achievement : definition
-  app_user ||--o{ player_daily_mission : assigned
-  daily_mission ||--o{ player_daily_mission : template
-  app_user ||--o{ daily_claim : claims
-  app_user ||--o{ game_event : emits
-  app_user ||--o{ leaderboard_entry : ranks
+flowchart TD
+  SAVE[sso.v1.save] --> PROFILE[profile]
+  SAVE --> STATS[stats]
+  SAVE --> WALLET[wallet]
+  SAVE --> TX[transactions - capped]
+  SAVE --> MISSIONS[missions - by missionId]
+  SAVE --> SHIPS[ships - owned and upgrades]
+  SAVE --> INV[inventory - by powerUpId]
+  SAVE --> HIST[history - capped]
+  SAVE --> HS[highScores - top N]
+  SAVE --> ENG[engagement]
+  SAVE --> RLOG[rewardLog - capped]
+  ENG --> DAILY[daily]
+  ENG --> STREAK[loginStreak]
+  ENG --> ACH[achievements]
+  ENG --> DROP[supplyDrop]
+  ENG --> EVT[events]
+  SETTINGS[sso.v1.settings] --> AUDIO[audio]
+  RUN[sso.v1.run] --> CHK[checkpoint]
+  CAT[(Source catalogues: missions, ships, power-ups, achievements, events)] -. referenced by ID .-> MISSIONS
+  CAT -. referenced by ID .-> SHIPS
+  CAT -. referenced by ID .-> INV
+  CAT -. referenced by ID .-> ACH
 ```
 
-## 3. Core identity and profile tables
+## 4. `sso.v1.save` document
 
-### `app_user`
+### 4.1 Top level
 
-| Column | Type | Rules |
+| Field | Type | Rules |
 |---|---|---|
-| `id` | uuid | PK |
-| `email` | varchar(255) | NOT NULL, UNIQUE, normalized |
-| `password_hash` | varchar(255) | NOT NULL |
-| `display_name` | varchar(40) | NOT NULL |
-| `role` | varchar(20) | NOT NULL, `PLAYER` or `ADMIN` |
-| `status` | varchar(20) | NOT NULL, e.g. `ACTIVE`, `SUSPENDED` |
-| `created_at`, `updated_at` | timestamptz | NOT NULL |
+| `schemaVersion` | integer | Required, currently `1` |
+| `createdAt`, `updatedAt` | string (ISO) | `updatedAt` refreshed on every write |
+| `profile` | object | See 4.2. Absent/`null` means "not signed up yet" |
+| `stats` | object | See 4.3 |
+| `wallet` | object | See 4.4 |
+| `transactions` | array | See 4.5, capped (default 100, newest first) |
+| `missions` | object | See 4.6 |
+| `ships` | object | See 4.7 |
+| `inventory` | object | See 4.8 |
+| `history` | array | See 4.9, capped (default 50, newest first) |
+| `highScores` | array | See 4.10, top 10 |
+| `engagement` | object | See 4.11 |
+| `rewardLog` | array | See 4.12, capped (default 100) |
 
-Never store plaintext passwords. Spring Security password encoder generates `password_hash`.
+### 4.2 `profile`
 
-### `player_profile`
-
-| Column | Type | Rules |
+| Field | Type | Rules |
 |---|---|---|
-| `user_id` | uuid | PK and FK → `app_user.id` |
-| `player_level` | integer | NOT NULL DEFAULT 1, CHECK >= 1 |
-| `xp_total` | bigint | NOT NULL DEFAULT 0, CHECK >= 0 |
-| `selected_ship_id` | varchar(64) | FK → `ship.id`, nullable during onboarding |
-| `current_sector_id` | varchar(64) | FK → `sector.id` |
-| `total_score` | bigint | NOT NULL DEFAULT 0 |
-| `best_score` | bigint | NOT NULL DEFAULT 0 |
-| `missions_completed` | integer | NOT NULL DEFAULT 0 |
-| `current_mission_streak` | integer | NOT NULL DEFAULT 0 |
-| `longest_mission_streak` | integer | NOT NULL DEFAULT 0 |
-| `last_login_at` | timestamptz | nullable |
-| `created_at`, `updated_at` | timestamptz | NOT NULL |
-| `version` | bigint | optimistic lock |
+| `playerId` | string (uuid) | Local identifier only; not an account |
+| `displayName` | string | 3–20 characters after trimming; letters, digits, spaces, `_` and `-`; rendered as text only, never as HTML |
+| `xp` | integer | `>= 0`. Level is derived from this by the XP curve in `config` |
+| `selectedShipId` | string | Must be an owned ship ID |
+| `currentSectorId` | string | Must be a known sector ID |
+| `createdAt`, `lastLoginAt` | string (ISO) | |
 
-### `player_settings`
+No password, email, token or other personal data is stored.
 
-`user_id` PK/FK, `music_enabled`, `music_volume`, `sfx_enabled`, `sfx_volume`, `master_volume`, `updated_at`. Store volumes as bounded decimal values from 0 to 1. Additional control preferences can be added if implemented.
+### 4.3 `stats`
 
-## 4. Campaign and mission catalogue
+`totalScore`, `bestScore`, `missionsCompleted`, `enemiesDefeated`, `bossesDefeated`, `playTimeMs`, `currentMissionStreak`, `longestMissionStreak` — all non-negative integers.
 
-### `sector`
+### 4.4 `wallet`
 
-`id` varchar(64) PK, `name`, `description`, `sequence_no` UNIQUE, `background_asset`, `unlock_requirements` jsonb, `is_active`, timestamps.
-
-Seed the five sectors: Orion Frontier, Crimson Nebula, Frozen Expanse, Rift Territory and Void Citadel.
-
-### `mission`
-
-| Column | Type | Rules |
+| Field | Type | Rules |
 |---|---|---|
-| `id` | varchar(64) | PK, e.g. `orion-01` |
-| `sector_id` | varchar(64) | FK → sector |
-| `sequence_no` | integer | NOT NULL |
-| `name`, `description` | text | NOT NULL |
-| `difficulty` | varchar(20) | NOT NULL |
-| `objective_config` | jsonb | NOT NULL |
-| `wave_config` | jsonb | NOT NULL |
-| `boss_id` | varchar(64) | nullable |
-| `reward_config` | jsonb | NOT NULL |
-| `star_criteria` | jsonb | NOT NULL |
-| `unlock_requirements` | jsonb | NOT NULL DEFAULT `[]` |
-| `mission_modifiers` | jsonb | NOT NULL DEFAULT `[]` |
-| `is_active` | boolean | NOT NULL DEFAULT true |
+| `credits` | integer | `>= 0`, spendable |
+| `energyCores` | integer | `>= 0`, spendable |
+| `rewardCoins` | integer | `>= 0`. **VELoop Reward Coins, a demo currency**: no cash value, not redeemable, shown separately |
 
-Constraint: UNIQUE (`sector_id`, `sequence_no`). Index (`sector_id`, `is_active`, `sequence_no`). Content definitions are server-controlled; clients may cache read-only copies.
+XP lives in `profile`, not in the wallet, because it is progression and not spendable.
 
-### `player_mission_progress`
+### 4.5 `transactions` (wallet history)
 
-`id` uuid PK, `user_id` FK, `mission_id` FK, `status` (`LOCKED`, `AVAILABLE`, `COMPLETED`), `best_score`, `best_stars`, `best_duration_ms`, `completed_at`, `attempt_count`, `updated_at`. UNIQUE (`user_id`, `mission_id`); index (`user_id`, `status`).
+Append-only list of records (newest first, capped). Corrections are new entries, not edits.
 
-Replay eligibility and unlock transitions are calculated by backend services.
-
-## 5. Ships and upgrades
-
-### `ship`
-
-`id` varchar(64) PK, `name`, `class_type`, `description`, `art_asset`, `base_stats` jsonb, `unlock_requirements` jsonb, `unlock_cost_credits`, `unlock_cost_energy_cores`, `is_starter`, `is_active`, `created_at`, `updated_at`.
-
-`base_stats` contains the authoritative base weapon damage, firing rate, health, movement speed, shield capacity, special cooldown and projectile attributes.
-
-### `player_ship`
-
-`id` uuid PK, `user_id` FK, `ship_id` FK, `is_selected`, `owned_at`, `upgrade_levels` jsonb, `updated_at`, `version`. UNIQUE (`user_id`, `ship_id`). Add a partial unique index ensuring at most one selected ship per user, or enforce selection in a transactional service and verify with a suitable constraint strategy.
-
-Upgrade levels are bounded by server-side configuration; client-submitted prices or resulting stats are ignored.
-
-## 6. Game sessions and history
-
-### `game_session`
-
-| Column | Type | Rules |
+| Field | Type | Rules |
 |---|---|---|
-| `id` | uuid | PK, externally exposed as session ID |
-| `user_id` | uuid | FK → app_user |
-| `mission_id` | varchar(64) | FK → mission |
-| `selected_ship_id` | varchar(64) | FK → ship |
-| `status` | varchar(24) | `CREATED`, `ACTIVE`, `PAUSED`, `FAILED`, `COMPLETED`, `ABANDONED`, `FINALIZED`, `EXPIRED` |
-| `started_at`, `ended_at` | timestamptz | |
-| `initial_state` | jsonb | server-generated |
-| `checkpoint_state` | jsonb | nullable |
-| `result_payload` | jsonb | nullable; validated server-side |
-| `score` | bigint | NOT NULL DEFAULT 0 |
-| `duration_ms` | bigint | nullable |
-| `enemies_defeated` | integer | NOT NULL DEFAULT 0 |
-| `bosses_defeated` | integer | NOT NULL DEFAULT 0 |
-| `damage_taken` | integer | NOT NULL DEFAULT 0 |
-| `accuracy` | numeric(6,3) | nullable |
-| `stars_awarded` | smallint | nullable, CHECK 0–3 |
-| `completion_claimed_at` | timestamptz | nullable |
-| `version` | bigint | optimistic lock |
+| `id` | string (uuid) | Unique |
+| `currency` | string | `CREDITS`, `ENERGY_CORES` or `REWARD_COINS` |
+| `type` | string | `CREDIT`, `DEBIT`, `MISSION_REWARD`, `PICKUP`, `UPGRADE_PURCHASE`, `SHIP_UNLOCK`, `POWERUP_PURCHASE`, `DAILY_BONUS`, `ACHIEVEMENT`, `CONTINUE_COST`, `SIMULATED_REWARD`, `RESET` |
+| `amount` | integer | Positive magnitude; `type` gives the direction |
+| `balanceAfter` | integer | `>= 0` |
+| `source` | string | e.g. `mission`, `hangar`, `daily` |
+| `refId` | string | Run, mission, item or claim reference |
+| `createdAt` | string (ISO) | |
 
-Indexes: (`user_id`, `started_at DESC`), (`mission_id`, `status`), UNIQUE ID. A finalized session cannot be reused for completion or claim.
+When the cap is reached the oldest entries are dropped; balances in `wallet` remain authoritative.
 
-### `mission_history` (optional projection)
+### 4.6 `missions` (progress by mission ID)
 
-Could be a view over finalized `game_session` rows. Create a separate table only if read/reporting workload justifies a denormalized projection. Do not maintain two conflicting sources of truth.
+```json
+"missions": {
+  "orion-01": {
+    "completed": true,
+    "bestScore": 12450,
+    "bestStars": 3,
+    "bestDurationMs": 98000,
+    "attempts": 2,
+    "completedAt": "2026-11-26T10:15:30.000Z"
+  }
+}
+```
 
-## 7. Wallet and economy
+Only missions that have been attempted get an entry. **Locked / available / completed / replay** is derived: a mission is `COMPLETED` if `completed` is true (replayable), `AVAILABLE` if its unlock requirements are met, otherwise `LOCKED`. Initially only the first mission is available. Best values only ever increase.
 
-### `player_wallet`
+### 4.7 `ships`
 
-`user_id` uuid PK/FK, `credits` numeric(19,4) NOT NULL DEFAULT 0 CHECK >= 0, `energy_cores` numeric(19,4) NOT NULL DEFAULT 0 CHECK >= 0, `veloop_reward_coins` numeric(19,4) NOT NULL DEFAULT 0 CHECK >= 0, `updated_at`, `version`.
+```json
+"ships": {
+  "owned": {
+    "ship-starter": {
+      "ownedAt": "2026-11-26T10:00:00.000Z",
+      "upgrades": {
+        "weaponDamage": 1,
+        "fireRate": 0,
+        "health": 2,
+        "moveSpeed": 0,
+        "shieldCapacity": 1,
+        "specialCooldown": 0
+      }
+    }
+  }
+}
+```
 
-XP remains in `player_profile`, not a spendable wallet balance. VELoop Reward Coins remain separately governed and should only be updated through platform-eligible verified reward flows.
+- Keys under `owned` are ship IDs from the ship catalogue. A ship not listed is locked.
+- Upgrade values are integer levels, `0` up to the maximum level defined per attribute in the catalogue. Final stats are computed at runtime from the catalogue base stats plus levels; computed stats are never stored.
+- The selected ship is `profile.selectedShipId`, a single value, so "at most one selected ship" cannot be violated.
 
-### `wallet_transaction`
+### 4.7a Upgrade attributes
 
-| Column | Type | Rules |
+`weaponDamage`, `fireRate`, `health`, `moveSpeed`, `shieldCapacity`, `specialCooldown`, plus projectile characteristics where the ship design uses them.
+
+### 4.8 `inventory`
+
+```json
+"inventory": {
+  "shield-pulse": { "quantity": 2, "remainingUses": 2 },
+  "rapid-fire":   { "quantity": 1, "remainingUses": 1 }
+}
+```
+
+Keys are the eight power-up IDs. `quantity` and `remainingUses` are integers `>= 0`. Cooldowns and active durations exist only while a run is in progress (in Phaser or in `sso.v1.run`) and are not stored here.
+
+### 4.9 `history` (mission/run summaries)
+
+| Field | Type |
+|---|---|
+| `runId` | string (uuid) |
+| `missionId`, `shipId` | string |
+| `result` | `COMPLETED`, `GAME_OVER` or `ABANDONED` |
+| `score`, `stars`, `durationMs` | integer |
+| `enemiesDefeated`, `damageTaken`, `livesLost`, `continuesUsed` | integer |
+| `creditsEarned`, `xpEarned` | integer |
+| `endedAt` | string (ISO) |
+
+Capped list. This is the single source for the Profile history screen.
+
+### 4.10 `highScores` (local only)
+
+Top 10 entries: `runId`, `missionId` (or `null` for overall), `displayName`, `score`, `durationMs`, `achievedAt`. Sort by higher score, then shorter duration, then earlier `achievedAt`. These scores are **device-local** and not validated against any server.
+
+### 4.11 `engagement`
+
+```json
+"engagement": {
+  "lastSeenDateKey": "2026-11-26",
+  "daily": {
+    "dateKey": "2026-11-26",
+    "missions": [
+      { "id": "daily-destroy-30", "progress": 12, "target": 30, "status": "ACTIVE" }
+    ]
+  },
+  "loginStreak": {
+    "current": 3,
+    "longest": 5,
+    "lastClaimDateKey": "2026-11-26"
+  },
+  "achievements": {
+    "first-victory": { "progress": 1, "unlockedAt": "2026-11-26T10:15:30.000Z", "rewardClaimedAt": null }
+  },
+  "supplyDrop": { "lastClaimAt": null, "claimCount": 0 },
+  "events": {
+    "launch-event": { "progress": 4, "status": "ACTIVE", "claimedAt": null }
+  }
+}
+```
+
+- **Daily missions:** `status` is `ACTIVE`, `COMPLETED`, `CLAIMED` or `EXPIRED`. When `daily.dateKey` differs from today's device-local date, unclaimed items expire and new ones are drawn from at least three catalogue templates. A claim is allowed once per `dateKey` and sets `CLAIMED`.
+- **Login streak:** claiming on the day after `lastClaimDateKey` increments `current`; claiming again the same day does nothing; any larger gap resets `current` to 1; `longest` never decreases.
+- **Clock handling:** `lastSeenDateKey` records the latest date seen. If today's date is earlier than `lastSeenDateKey` (clock set backwards), no new daily or streak claim is allowed. This blocks accidental or casual repeats only; the device clock and storage can still be manipulated deliberately.
+- **Achievements:** keys are achievement IDs from the catalogue (at least ten). `progress` is an integer, `unlockedAt` and `rewardClaimedAt` are ISO strings or `null`. The reward is claimable once (`rewardClaimedAt` null → set).
+- **Supply drop:** selection and probabilities are defined in config; `lastClaimAt` enforces the cooldown.
+- **Events:** the limited-time event definition (name, `startsAt`, `endsAt`, objective, reward) lives in the catalogue and is checked against the device clock. `status` is `ACTIVE`, `COMPLETED` or `CLAIMED`.
+
+### 4.12 `rewardLog` (simulated rewards and continuation)
+
+| Field | Type | Rules |
 |---|---|---|
-| `id` | uuid | PK |
-| `user_id` | uuid | FK |
-| `currency` | varchar(32) | `CREDITS`, `ENERGY_CORES`, `VELOOP_REWARD_COINS` |
-| `transaction_type` | varchar(40) | `CREDIT`, `DEBIT`, `MISSION_REWARD`, `BOSS_REWARD`, `UPGRADE_PURCHASE`, `BOOSTER_PURCHASE`, `DAILY_BONUS`, `AD_REWARD`, `REVERSAL` |
-| `amount` | numeric(19,4) | positive magnitude |
-| `balance_before`, `balance_after` | numeric(19,4) | NOT NULL |
-| `source` | varchar(64) | NOT NULL |
-| `reference_id` | varchar(128) | session, event, purchase or opportunity reference |
-| `idempotency_key` | varchar(128) | NOT NULL, UNIQUE |
-| `status` | varchar(20) | `PENDING`, `COMMITTED`, `REVERSED`, `REJECTED` |
-| `created_at` | timestamptz | NOT NULL |
+| `id` | string (uuid) | Unique |
+| `placement` | string | `CONTINUE`, `DOUBLE_SCORE`, `DOUBLE_CREDITS`, `POWER_UP`, `DAILY_BONUS` |
+| `method` | string | `ENERGY_CORES` (spent) or `SIMULATED_CLIP` (local demo, no real ad) |
+| `runId` | string | Run the reward applies to |
+| `status` | string | `GRANTED`, `CANCELLED` or `EXPIRED` |
+| `amount`, `currency` | integer / string | Optional; the reward value |
+| `createdAt` | string (ISO) | |
 
-Indexes: (`user_id`, `created_at DESC`), (`user_id`, `currency`, `created_at DESC`), (`source`, `reference_id`). Ledger rows are append-only; corrections use reversal entries rather than edits.
+Used to enforce per-run limits (default: one continuation, one double-score, one double-credits per mission run) and to show reward history. Entries from `SIMULATED_CLIP` are always labelled as demo in the UI.
 
-### `economy_config`
+## 5. `sso.v1.settings` document
 
-`id` uuid PK, `config_key` varchar UNIQUE, `config_value` jsonb, `version_no`, `is_active`, `updated_by` FK app_user, `updated_at`. Admin changes are validated and audited. Separate per-game configuration if multi-game tenancy is introduced.
+```json
+{
+  "schemaVersion": 1,
+  "audio": {
+    "masterVolume": 0.8,
+    "musicEnabled": true,
+    "musicVolume": 0.6,
+    "sfxEnabled": true,
+    "sfxVolume": 0.8
+  },
+  "reducedMotion": null
+}
+```
 
-## 8. Rewards and advertising
+Volumes are numbers from 0 to 1 (clamped on load). `reducedMotion` is `null` (follow the system `prefers-reduced-motion`), `true` or `false`. Additional control preferences can be added if implemented. Settings are kept apart from the save so they survive a progress reset and apply before sign-up.
 
-### `reward_transaction`
+## 6. `sso.v1.run` document (optional checkpoint)
 
-`id` uuid PK, `user_id` FK, `game_session_id` FK nullable, `mission_id` FK nullable, `reward_type`, `currency`, `amount`, `multiplier`, `source`, `ad_provider`, `ad_event_id`, `verification_status`, `idempotency_key` UNIQUE, `created_at`. This records reward decision/verification context and complements the wallet ledger; define one transaction boundary so a granted currency reward and its ledger entry cannot diverge.
+```json
+{
+  "schemaVersion": 1,
+  "runId": "uuid",
+  "missionId": "orion-03",
+  "shipId": "ship-starter",
+  "startedAt": "2026-11-26T10:12:00.000Z",
+  "waveCheckpoint": 2,
+  "score": 3400,
+  "lives": 2,
+  "continuesUsed": 0,
+  "claims": { "doubleScore": false, "doubleCredits": false },
+  "finalized": false
+}
+```
 
-### `ad_opportunity`
+- Written at wave boundaries only, never every frame.
+- On start-up, if a non-finalized run exists the player can **Resume from checkpoint** or **Abandon**.
+- Cleared (or marked `finalized: true`) when a run ends so its rewards cannot be claimed twice.
+- Restart creates a new `runId`; the old run cannot grant rewards again.
 
-`id` uuid PK, `user_id` FK, `game_session_id` FK nullable, `mission_id` FK nullable, `placement_type` (`REVIVE`, `DOUBLE_SCORE`, `DOUBLE_CREDITS`, `POWER_UP`, `DAILY_BONUS`), `provider`, `status`, `provider_event_id`, `expires_at`, `requested_at`, `started_at`, `completed_at`, `verified_at`, `granted_at`, `rejection_reason`, `created_at`. Index (`user_id`, `created_at DESC`), (`game_session_id`, `placement_type`), (`status`, `expires_at`). Unique provider event ID when available. Opportunity IDs and provider events must be one-time processed.
+## 7. Defaults, validation and limits
 
-### `ad_limit_counter` (recommended)
+- **Defaults:** a new save has `0` currency (or starter amounts from config), only the starter ship owned, empty inventory/history, first mission available.
+- **Validate on load:** parse with `try/catch`; check `schemaVersion`; coerce numbers to non-negative integers and clamp to configured maxima; drop unknown mission, ship, power-up and achievement IDs; ensure `selectedShipId` is owned; cap array lengths.
+- **Corrupt data:** if the save cannot be parsed, do not overwrite it silently. Offer the player a reset (optionally keeping the broken string for export) and start from defaults only after confirmation.
+- **Size:** `localStorage` allows roughly 5 MB per origin; this design stays far below that thanks to capped arrays. Do not store images, audio or large logs.
+- **Unavailable storage:** private mode or blocked storage can throw. Wrap every read/write in `try/catch`, fall back to in-memory state, and show a visible "progress will not be saved" notice.
+- **Write frequency:** save on meaningful events (sign-up, purchase, reward claim, mission end, setting change), never per frame or per bullet.
+- **Same-origin only:** data is per browser profile and per origin; the production URL, preview URLs and `localhost` do not share saves.
 
-`id` uuid PK, `user_id` FK, `window_type` (`SESSION`, `HOUR`, `DAY`, `MISSION`), `window_key`, `placement_type`, `count`, `updated_at`; UNIQUE (`user_id`, `window_type`, `window_key`, `placement_type`). Use transactional updates or a robust atomic counter strategy.
+## 8. Logical operations (replacing database transactions)
 
-## 9. Inventory and power-ups
-
-### `power_up`
-
-`id` varchar(64) PK, `name`, `description`, `effect_type`, `effect_config` jsonb, `duration_ms`, `cooldown_ms`, `max_uses`, `acquisition_method`, `cost_config` jsonb, `unlock_requirements` jsonb, `stacking_rule`, `is_active`.
-
-### `player_inventory`
-
-`id` uuid PK, `user_id` FK, `power_up_id` FK, `quantity` integer NOT NULL CHECK >= 0, `remaining_uses` integer NOT NULL CHECK >= 0, `acquired_at`, `updated_at`, `version`. UNIQUE (`user_id`, `power_up_id`). If items have individual expiry/charges, use child inventory-lot rows instead.
-
-## 10. Engagement
-
-### `daily_mission`
-
-`id` varchar(64) PK, `name`, `description`, `objective_type`, `objective_config` jsonb, `reward_config` jsonb, `is_active`.
-
-### `player_daily_mission`
-
-`id` uuid PK, `user_id` FK, `daily_mission_id` FK, `period_date` date, `progress` integer, `target` integer, `status` (`ACTIVE`, `COMPLETED`, `CLAIMED`, `EXPIRED`), `claimed_at`, `created_at`, `updated_at`. UNIQUE (`user_id`, `daily_mission_id`, `period_date`).
-
-### `daily_claim`
-
-`id` uuid PK, `user_id` FK, `claim_type` (`LOGIN_STREAK`, `DAILY_REWARD`, `SUPPLY_DROP`), `period_key` varchar(32), `streak_day` integer nullable, `reward_payload` jsonb, `idempotency_key` varchar(128) UNIQUE, `claimed_at`. Add UNIQUE (`user_id`, `claim_type`, `period_key`) to block repeated daily claims.
-
-### `achievement`
-
-`id` varchar(64) PK, `name`, `description`, `criteria` jsonb, `reward_config` jsonb, `badge_asset`, `is_active`.
-
-### `player_achievement`
-
-`id` uuid PK, `user_id` FK, `achievement_id` FK, `progress` bigint, `unlocked_at`, `reward_claimed_at`; UNIQUE (`user_id`, `achievement_id`).
-
-### `game_event`
-
-`id` uuid PK, `user_id` FK nullable, `game_session_id` FK nullable, `event_type`, `event_payload` jsonb, `occurred_at`, `received_at`, `source`. Index (`event_type`, `received_at`), (`user_id`, `received_at DESC`), (`game_session_id`, `event_type`). Store only data needed for gameplay validation, analytics and debugging; avoid unnecessary personal data.
-
-### `limited_time_event`
-
-`id` varchar(64) PK, `name`, `description`, `starts_at`, `ends_at`, `eligibility_rules` jsonb, `objective_config` jsonb, `reward_config` jsonb, `is_active`.
-
-### `player_event_progress`
-
-`id` uuid PK, `user_id` FK, `event_id` FK, `progress` bigint, `status`, `claimed_at`, `updated_at`; UNIQUE (`user_id`, `event_id`).
-
-### `leaderboard_entry`
-
-`id` uuid PK, `user_id` FK, `mission_id` FK nullable, `game_session_id` FK, `score` bigint, `metric_type`, `period_key`, `achieved_at`, `validation_status`. UNIQUE (`game_session_id`, `metric_type`, `period_key`); index (`period_key`, `metric_type`, `score DESC`, `achieved_at ASC`). Define tie-break rule, e.g. higher score, then shorter validated duration, then earlier achieved time.
-
-## 11. Suggested indexes and constraints
-
-- Unique normalized email.
-- Unique (`sector_id`, `sequence_no`) mission ordering.
-- Unique (`user_id`, `mission_id`) progress.
-- Unique (`user_id`, `ship_id`) ownership.
-- Unique idempotency key for every wallet/reward/claim grant.
-- Unique provider event identifier where supplied by ad network.
-- Unique (`user_id`, `claim_type`, `period_key`) daily claim.
-- Nonnegative CHECK constraints for balances, quantities, XP and counts.
-- Foreign keys on all player-owned records.
-- Index all common player history lookups by user and descending timestamp.
-- Use explicit enum validation in Java and database CHECK constraints where suitable.
-
-## 12. Transaction boundaries
+Each operation reads the save, validates, computes the **entire** new state in memory, then performs **one** `setItem` of `sso.v1.save`. If validation fails, nothing is written.
 
 ### Ship upgrade
 
-Within one `@Transactional` service method: lock/read wallet and player ship → validate ownership, attribute, max level and server price → verify funds → debit wallet → update upgrade level → insert wallet transaction → commit. Failure rolls back all changes.
-
-### Reward grant
-
-Within one transaction: lock opportunity/session as needed → verify provider event and eligibility → enforce cap/cooldown → insert unique reward transaction → update balance → insert wallet transaction → mark opportunity granted → commit. Unique keys make duplicate callbacks harmless; a duplicate should return the existing result or a controlled conflict, never grant again.
+Check the ship is owned, the attribute is below its max level, and the catalogue price is affordable → deduct the currency → increase the upgrade level → prepend a `UPGRADE_PURCHASE` transaction → write once. Prices come only from the catalogue, never from UI state.
 
 ### Mission completion
 
-Validate active session, ownership, mission rules, result bounds and prior claims → compute score/stars/rewards server-side → update progress/profile → insert ledger rows → mark session finalized. Do not accept a browser-supplied reward amount.
+Check the run is not finalized → compute score, stars, XP and rewards from the run result using catalogue/config rules → update `missions`, `stats`, `profile.xp`, `wallet`, `transactions`, `history` and `highScores` → update daily/achievement/event progress → mark the run finalized → write once.
 
-## 13. JPA mapping guidance
+### Continuation
 
-- Use `@ManyToOne` / `@OneToOne` for stable relational relationships; avoid eager loading large player graphs.
-- Use `FetchType.LAZY` for most relationships and explicit DTO projections for APIs.
-- Use `@Version` for optimistic locking where concurrent updates can occur.
-- Use `@Enumerated(EnumType.STRING)` for persisted enum values.
-- Use `BigDecimal` for currency.
-- Keep JSONB mapping deliberate and test serialization compatibility.
-- Add repository methods for indexed query paths; avoid N+1 by fetch joins/projections.
-- Do not expose JPA entities directly as REST response objects.
+Check `continuesUsed` is below the per-mission limit and a checkpoint exists → if method is `ENERGY_CORES`, debit the configured cost → record in `rewardLog` and update the run → write once. A cancelled simulated clip records `CANCELLED` and changes nothing else.
 
-## 14. Migration and operational policy
+### Daily / achievement claim
 
-- Commit migration scripts and apply them in a controlled deployment step.
-- In production set Hibernate DDL mode to `validate` (or equivalent).
-- Configure Supabase credentials/SSL using Render environment variables; never commit secrets.
-- Test migrations against a clean database and a copy of realistic data.
-- Back up production data and define retention for analytics/audit data.
+Check the item is `COMPLETED` and not `CLAIMED` (and the `dateKey` is today for daily items) → credit the reward → set the claimed state → prepend a transaction → write once.
+
+## 9. Versioning and migration
+
+- `schemaVersion` starts at `1`. Any change to field meaning or shape increments it.
+- On load, run migrations in order (`1 → 2 → …`) in a pure function, then validate. Never mutate unknown future versions: if a save has a higher version than the app understands, refuse to overwrite it and prompt the player.
+- Adding new optional fields with safe defaults does not require a version bump if the loader fills missing fields.
+- The key prefix `sso.v1.` identifies the storage generation; a future incompatible rewrite would use `sso.v2.` with a one-time import from `v1`.
+
+## 10. Reset, export and import
+
+- **Reset local progress:** a confirmation dialog states what will be erased, then deletes `sso.v1.save` and `sso.v1.run` (settings are kept unless the player chooses otherwise) and returns to Sign Up.
+- **Export / import (optional extension):** export the save document as a JSON file; import runs the full validation and migration path and never trusts imported numbers blindly.
+
+## 11. Security and privacy notes
+
+- `localStorage` is readable and editable by the player, by browser extensions and by any script running on the same origin. Treat all saved values as untrusted when loaded.
+- Store no secrets, passwords, tokens or sensitive personal data. The display name is the only user-entered text.
+- Render the display name as React text; never use `dangerouslySetInnerHTML` with stored data.
+- Because the economy is client-side, progress, wallet and high scores are demo-grade. Do not attach real-world value to them.
+- Keep dependencies minimal and avoid third-party scripts that could read the same origin's storage.

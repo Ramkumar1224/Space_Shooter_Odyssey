@@ -10,18 +10,18 @@ The VELoop Rewards assignment specifies a premium sci-fi visual direction (deep-
 |---|---|---|---|
 | Display / game headings | **Orbitron** | `Arial, sans-serif` | Game title, sector names, mission headings, boss labels |
 | UI / body | **Inter** | `system-ui, -apple-system, "Segoe UI", sans-serif` | Navigation, forms, paragraphs, cards, help |
-| Numeric / telemetry | **Inter** with tabular figures | `ui-monospace, SFMono-Regular, Consolas, monospace` | Score, timers, wallet balances, stats |
+| Numeric / telemetry | **Inter** with tabular figures | `ui-monospace, SFMono-Regular, Consolas, monospace` | Score, timers, lives, wallet balances, stats |
 
 Why this pairing: Orbitron supplies a restrained futuristic display voice; Inter remains highly legible for dense dashboard and game information. Do not use the display face for long body copy. If Orbitron is too stylized at small sizes, use Inter for all UI headings and reserve Orbitron for the title and large display labels.
 
 ## 3. Font loading
 
-Preferred approach: self-host licensed WOFF2 assets in `client/public/assets/fonts/` to reduce third-party runtime dependency and control caching. Verify the exact licence and include its notice in the repository.
+Preferred approach: self-host licensed WOFF2 assets in `frontend/public/assets/fonts/` to reduce third-party runtime dependency and control caching. Verify the exact licence and include its notice in the repository.
 
 Suggested file organization:
 
 ```text
-client/public/assets/fonts/
+frontend/public/assets/fonts/
 ├── orbitron/
 │   ├── orbitron-600.woff2
 │   └── orbitron-700.woff2
@@ -130,7 +130,7 @@ Use tabular numerals to prevent dashboard layout shifting as values update:
 }
 ```
 
-Always display the currency name or recognizable icon with a text label. Do not rely on color alone to distinguish Credits, Energy Cores and VELoop Reward Coins. XP should be labelled as progression rather than wallet currency.
+Always display the currency name or recognizable icon with a text label. Do not rely on color alone to distinguish Credits, Energy Cores and VELoop Reward Coins. XP should be labelled as progression rather than wallet currency. VELoop Reward Coins are a demo currency; label them as such where space allows. Lives remaining use tabular numerals plus an icon.
 
 ## 7. CSS typography tokens
 
@@ -182,9 +182,10 @@ h1, h2, .display-heading {
 
 - [ ] Font files and licences are present in repository.
 - [ ] All referenced font URLs resolve in Vite production build.
+- [ ] Font URLs also resolve on the deployed Vercel site (paths are case-sensitive there).
 - [ ] Fallback stacks render acceptably with fonts blocked.
 - [ ] Display font is limited to display use.
-- [ ] Wallet, score, XP and timer values use tabular numerals.
+- [ ] Wallet, score, XP, lives and timer values use tabular numerals.
 - [ ] Mobile type remains readable at 320px viewport.
 - [ ] Focus, error, disabled and selected states remain legible.
 - [ ] Zoom/reflow does not clip text or controls.

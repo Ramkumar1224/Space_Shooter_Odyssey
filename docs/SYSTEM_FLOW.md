@@ -5,54 +5,48 @@
 ```mermaid
 flowchart TD
   P[Player] --> UI[React + Vite Application]
-  A[Administrator] --> ADMIN[Admin React Branch]
   UI --> GAME[Phaser 3 Runtime]
-  UI --> API[Spring Boot REST API]
-  ADMIN --> API
-  API --> SEC[Spring Security + JWT]
-  SEC --> SVC[Application Services]
-  SVC --> DB[(PostgreSQL / Supabase)]
-  SVC --> AD[Rewarded Ad Provider Adapter]
-  AD --> VERIFY[Trusted Provider Verification]
-  VERIFY --> SVC
+  UI --> SVC[Local Services: storage, economy, rewards]
+  GAME <--> BRIDGE[Event Bridge]
+  BRIDGE <--> UI
+  SVC --> LS[(Browser localStorage)]
+  SVC --> CAT[Source Catalogues and Config]
+  SVC --> RA[Reward Adapter - local simulated]
+  HOST[Vercel static hosting] -. serves .-> UI
 ```
 
-React owns navigation and application UI. Phaser owns the active game canvas and combat loop. Spring Boot owns identity, persistent progress, unlocks, wallet, rewards, ad opportunities, admin authorization and analytics. PostgreSQL is the durable source of truth.
+React owns navigation and application UI. Phaser owns the active game canvas and combat loop. Local services own saving, validation, economy rules and reward logic. `localStorage` is the only persistence. Static catalogues (missions, ships, power-ups, achievements, events) and configuration live in source files. There is no server, database, REST API, JWT or server-side authentication.
 
-## 2. Authentication and onboarding
+## 2. Sign Up, local profile and app start
 
 ```mermaid
 flowchart TD
-  START[Open App] --> CHECK{Authenticated?}
-  CHECK -- No --> AUTH[Login / Register]
-  AUTH --> VALID[Validate input]
-  VALID --> OK{Credentials valid?}
-  OK -- No --> ERROR[Show safe error]
-  ERROR --> AUTH
-  OK -- Yes --> TOKEN[Issue JWT / establish session]
-  CHECK -- Yes --> ME[GET /api/auth/me]
-  TOKEN --> ME
-  ME --> PROFILE{Profile initialized?}
-  PROFILE -- No --> ONBOARD[First-time onboarding]
-  ONBOARD --> INIT[Create profile, wallet, starter ship and initial progress]
-  PROFILE -- Yes --> HOME[Player dashboard]
-  INIT --> HOME
-  HOME --> LOGOUT[Logout]
-  LOGOUT --> CLEAR[Invalidate/expire session and clear client auth state]
-  CLEAR --> AUTH
+  START[Open App] --> LOAD[Load and validate sso.v1.save]
+  LOAD --> OKLOAD{Readable and valid?}
+  OKLOAD -- Corrupt --> RECOVER[Offer reset or export of broken data]
+  RECOVER --> SIGNUP
+  OKLOAD -- Storage unavailable --> MEM[Use in-memory state and show not-saved notice]
+  MEM --> SIGNUP
+  OKLOAD -- Valid --> HASP{Profile exists?}
+  HASP -- No --> SIGNUP[Sign Up: display name]
+  SIGNUP --> VALID[Validate name: 3-20 chars, allowed characters]
+  VALID --> OK{Valid?}
+  OK -- No --> ERROR[Show inline error]
+  ERROR --> SIGNUP
+  OK -- Yes --> INIT[Create profile, wallet, starter ship, first mission available]
+  INIT --> SAVEW[Write save once]
+  HASP -- Yes --> DAILY[Run daily rollover and login streak check]
+  SAVEW --> HOME[Player dashboard]
+  DAILY --> HOME
+  HOME --> RESET[Settings: Reset local progress with confirmation]
+  RESET --> SIGNUP
 ```
 
-Suggested endpoints:
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `POST /api/auth/logout`
-- `GET /api/auth/me`
+Sign Up is a **local demo profile**: display name only, no password, email or token. Route guards redirect to `/signup` when no profile exists. This is not authentication and provides no security.
 
-Registration/login validate input and never expose password hashes. Every protected API derives the player identity from the authenticated principal, not a request-supplied user ID. Admin authorization is a separate role check.
+## 3. Dashboard and navigation
 
-## 3. Home dashboard and navigation
-
-Dashboard loads profile, progress, selected ship, wallet, inventory summary, daily missions/rewards, achievements, leaderboard preview and economy configuration. The dashboard's main CTA is Play or Continue Mission. Shortcuts route to campaign, hangar, power-up collection, daily missions, daily rewards, achievements, leaderboard, reward centre and settings.
+The dashboard loads the profile, progress, selected ship, wallet, inventory summary, daily missions/rewards, achievements and local high-score preview from the save. Its main call to action is Play or Continue Mission. Shortcuts route to campaign, hangar, power-up collection, daily missions, daily rewards, achievements, local high scores, wallet/reward centre, profile and settings.
 
 ```mermaid
 flowchart TD
@@ -61,7 +55,7 @@ flowchart TD
   HOME --> POWER[Power-up Collection]
   HOME --> DAILY[Daily Missions / Rewards]
   HOME --> ACH[Achievements]
-  HOME --> BOARD[Leaderboard]
+  HOME --> BOARD[Local High Scores]
   HOME --> WALLET[Wallet / Reward Center]
   HOME --> PROFILE[Profile / History]
   HOME --> SETTINGS[Settings / Help]
@@ -79,112 +73,112 @@ flowchart TD
   STATE -- Available / Completed replay --> PREP[Mission Preparation]
   PREP --> SHIP[Select eligible owned ship]
   SHIP --> OBJ[Review objectives and rules]
-  OBJ --> START[POST /api/games/start]
-  START --> VALID{Server validates mission and ship?}
-  VALID -- No --> DENY[Return validation error]
-  VALID -- Yes --> SESSION[Create unique session and initial/checkpoint state]
-  SESSION --> PHASER[Start Phaser scene]
+  OBJ --> START[Create run: new runId, lives, checkpoint]
+  START --> PHASER[Start Phaser scene]
   PHASER --> COMBAT[Movement, firing, enemies, pickups, power-ups, objectives]
   COMBAT --> PAUSE{Pause / resume / restart / abandon?}
-  PAUSE -- Pause --> PSTATE[Persist/hold pause state]
+  PAUSE -- Pause --> PSTATE[Hold pause state]
   PSTATE --> COMBAT
   PAUSE -- Resume --> COMBAT
-  PAUSE -- Restart --> NEW[Create a new valid run; old run cannot claim twice]
+  PAUSE -- Restart --> NEW[Create a new run; the old run cannot grant rewards again]
   NEW --> PHASER
-  PAUSE -- Abandon --> ABANDON[Finalize as abandoned]
-  COMBAT --> OUTCOME{Completion or defeat?}
-  OUTCOME -- Complete --> RESULT[Submit result]
-  OUTCOME -- Defeat --> FAILED[Mission failed / revive decision]
+  PAUSE -- Abandon --> ABANDON[Record as abandoned, no rewards]
+  COMBAT --> OUTCOME{Completion or Game Over?}
+  OUTCOME -- Complete --> RESULT[Finalize result]
+  OUTCOME -- Game Over --> FAILED[Game Over screen]
 ```
 
 ### Campaign content
 
 Sectors: Orion Frontier, Crimson Nebula, Frozen Expanse, Rift Territory, Void Citadel.
 
-Mission states: locked, available, completed and replayable. Initially only the first mission is unlocked. Completing a mission unlocks the next eligible mission according to server rules. At least 50 actual playable, data-driven missions are targeted; mission cards must not all launch one identical hardcoded encounter.
+Mission states: locked, available, completed and replayable, derived from the save and unlock rules. Initially only the first mission is unlocked. Completing a mission unlocks the next eligible mission. At least 50 playable, data-driven missions are targeted; mission cards must not all launch one identical hardcoded encounter.
 
 Mission objective types include destroy required enemies, survive a duration, defeat a boss, protect a target, collect mission items, destroy a specified enemy type, complete with limited damage or finish within a time target.
 
 ### Phaser gameplay responsibilities
 
 - Player movement and firing; desktop keyboard and mobile touch/drag/virtual joystick.
-- Play-area bounds, frame-rate-independent movement and tab visibility handling.
-- Player health, shield, damage, hit feedback, temporary invulnerability and defeat.
-- Enemy archetypes: Scout Fighter, Interceptor, Armored Cruiser, Long-Range Gunship and Elite Enemy.
+- Play-area bounds, frame-rate-independent movement and tab visibility handling (auto-pause when hidden).
+- Player hull health, shield, **lives**, damage, hit feedback, temporary invulnerability, respawn and defeat.
+- Enemy archetypes: Scout Fighter, Interceptor, Armored Cruiser, Long-Range Gunship and Elite Enemy, plus bosses.
 - Configured enemy waves, spawn intervals/positions, difficulty and boss conditions.
 - Projectile ownership and collision groups; avoid unintended repeated damage per overlap.
+- **Reward collectibles:** Credit chips, Energy Cores, rare VELoop Reward Coins (demo), shield cells, repair packs and power-up capsules; collected amounts are held in the run and committed on mission end (or on Game Over according to the configured rule).
 - Combat pickups and power-up effects.
-- Objective progress, score events, pause/resume and checkpoint handling.
+- Objective progress, score events, pause/resume and wave checkpoints (written to `sso.v1.run` at wave boundaries only).
 
-The backend validates the submitted outcome before persistent rewards and leaderboard writes. Browser-side combat is not fully cheat-proof; document this limitation.
+Combat runs entirely in the browser and is not cheat-proof. Results are checked only by local sanity rules (known mission, finalized-run flag, bounded values). Document this limitation wherever scores or rewards are shown.
 
 ## 5. Mission outcome and reward claim
 
 ```mermaid
 flowchart TD
-  COMPLETE[Mission appears complete] --> SUBMIT[POST /api/games/{sessionId}/complete]
-  SUBMIT --> VALIDATE[Validate owner, session, mission, duration, score, enemies, boss and objectives]
-  VALIDATE --> PASS{Valid and not already finalized?}
-  PASS -- No --> REJECT[Reject result / no duplicate reward]
-  PASS -- Yes --> CALC[Calculate score, stars, XP and standard rewards on server]
-  CALC --> TX[Atomic DB transaction: progress + wallet ledger + reward ledger + final session]
+  COMPLETE[Mission objectives complete] --> CALC[Calculate score, stars, XP and standard rewards from config]
+  CALC --> FINAL{Run already finalized?}
+  FINAL -- Yes --> NOOP[Ignore: no duplicate reward]
+  FINAL -- No --> TX[Single save write: progress, stats, wallet, transactions, history, high scores, daily and achievement progress, finalize run]
   TX --> RESULT[Show result, stats, stars, standard rewards and unlocks]
-  RESULT --> ADOPT{Optional eligible ad bonus?}
-  ADOPT -- Decline --> CLAIM[Keep standard reward; continue]
-  ADOPT -- Accept --> AD[Create ad opportunity and verify ad completion]
-  AD --> GRANT[Grant eligible bonus once]
-  GRANT --> CLAIM
-  CLAIM --> NEXT[Unlock next mission / return to campaign or hangar]
+  RESULT --> BONUS{Optional bonus available?}
+  BONUS -- Decline --> KEEP[Keep standard reward; continue]
+  BONUS -- Accept --> SIM[Simulated reward clip - labelled demo]
+  SIM --> GRANT[Grant bonus once and log it]
+  GRANT --> KEEP
+  KEEP --> NEXT[Unlock next mission / return to campaign or hangar]
 ```
 
-Result screen displays result, score, duration, enemies/bosses defeated, accuracy where measurable, damage taken, power-ups used, Credits, XP, stars and new unlocks. Three-star criteria are configurable and documented; for example, completion, a performance target and a higher target. Standard rewards are not withheld when the player declines an optional ad.
+The result screen displays result, score, duration, enemies/bosses defeated, accuracy where measurable, damage taken, lives lost, power-ups used, Credits, XP, stars and new unlocks. Three-star criteria are configurable and documented; for example, completion, a performance target and a higher target. Standard rewards are never withheld when the player declines an optional bonus.
 
-## 6. Mission failure and revive
+## 6. Lives, Game Over, Retry and continuation
 
 ```mermaid
 flowchart TD
-  DEFEAT[Player defeated] --> FAIL[Mission Failed screen]
-  FAIL --> ELIGIBLE{Valid checkpoint and revive limit available?}
-  ELIGIBLE -- No --> OPTIONS[Restart Mission / Return to Hangar]
-  ELIGIBLE -- Yes --> OFFER[Offer Watch Ad & Revive or decline]
+  HIT[Hull reaches zero] --> LIFE{Lives remaining?}
+  LIFE -- Yes --> RESPAWN[Lose one life, respawn at wave with brief invulnerability]
+  RESPAWN --> COMBAT[Continue combat]
+  LIFE -- No --> OVER[Game Over screen]
+  OVER --> ELIGIBLE{Checkpoint exists and continue limit available?}
+  ELIGIBLE -- No --> OPTIONS[Retry Mission / Return to Hangar]
+  ELIGIBLE -- Yes --> OFFER[Offer Continue or decline]
   OFFER --> CHOICE{Player choice}
   CHOICE -- Decline --> OPTIONS
-  CHOICE -- Watch --> OPP[Create unique REVIVE opportunity]
-  OPP --> AD[Load and start rewarded ad]
-  AD --> DONE{Trusted completion verified?}
-  DONE -- No / fail / cancel / expire --> NO[No reward; opportunity rejected/expired; allow retry if eligible]
+  CHOICE -- Spend Energy Cores --> PAY{Enough Energy Cores?}
+  PAY -- No --> OPTIONS
+  PAY -- Yes --> DEBIT[Debit cost, log reward entry]
+  CHOICE -- Watch simulated reward clip --> SIM[Demo reward screen]
+  SIM --> DONE{Completed?}
+  DONE -- Cancelled / failed --> NO[No reward, no continue consumed]
   NO --> OPTIONS
-  DONE -- Yes --> LIMIT[Verify owner, session, checkpoint and revive cap]
-  LIMIT --> OK{Eligible?}
-  OK -- No --> REJECT[Reject and audit]
-  OK -- Yes --> RESTORE[Restore checkpoint; record revive]
+  DONE -- Yes --> LOG[Log GRANTED entry]
+  DEBIT --> RESTORE[Restore last wave checkpoint with one life]
+  LOG --> RESTORE
   RESTORE --> RESUME[Resume Phaser mission]
-  OPTIONS --> RESTART[New session on restart]
+  OPTIONS --> RETRY[New run on Retry]
 ```
 
-Example default `MAX_REVIVES_PER_MISSION = 1` is illustrative and configurable. Reopening the dialog cannot reset the limit. A failed ad must not consume an unused revive or grant a reward.
+Example default `MAX_CONTINUES_PER_MISSION = 1` and `MAX_LIVES = 3` are illustrative and configurable in `frontend/src/config/`. Reopening the dialog cannot reset the limit because usage is recorded in the run and `rewardLog`. A cancelled simulated clip must not consume an unused continue or grant anything. Never show rewards or dialogs during active combat; continuation is offered only on the Game Over screen.
 
-## 7. Ship hangar and upgrade transaction
+## 7. Ship hangar and upgrades
 
 ```mermaid
 flowchart TD
-  H[Open Hangar] --> LIST[GET ships and owned ship state]
+  H[Open Hangar] --> LIST[Read ship catalogue and owned ships from save]
   LIST --> VIEW[Inspect ship attributes / unlock rules]
   VIEW --> SELECT[Select owned ship]
   VIEW --> UPGRADE[Choose attribute upgrade]
   VIEW --> UNLOCK[Unlock eligible ship]
-  SELECT --> SELAPI[POST /api/ships/{shipId}/select]
-  UPGRADE --> CONFIRM[Show server price and purchase confirmation]
-  CONFIRM --> BUY[POST /api/ships/{shipId}/upgrade]
-  UNLOCK --> UNLOCKAPI[POST /api/ships/{shipId}/unlock]
-  BUY --> TX[Authenticate; load authoritative state; validate level/cost/funds]
-  UNLOCKAPI --> TX
-  TX --> ATOMIC[Atomic debit + ownership/upgrade update + ledger]
-  ATOMIC --> UPDATED[Return updated wallet and ship stats]
+  SELECT --> SELW[Update selectedShipId, write save]
+  UPGRADE --> CONFIRM[Show price from catalogue and confirmation]
+  CONFIRM --> CHECK[Validate owned, below max level, enough currency]
+  UNLOCK --> CHECK
+  CHECK -- Invalid --> DENY[Show reason, no change]
+  CHECK -- Valid --> ATOMIC[Compute full new state: debit + ownership/upgrade + transaction]
+  ATOMIC --> WRITE[Single save write]
+  WRITE --> UPDATED[Show updated wallet and ship stats]
   UPDATED --> H
 ```
 
-Upgrade attributes include weapon damage, firing rate, health, movement speed, shield capacity and special ability cooldown. Server computes prices; database transaction ensures a failed operation cannot leave currency deducted without the upgrade.
+Upgrade attributes include weapon damage, firing rate, health, movement speed, shield capacity and special ability cooldown. Prices come from the source catalogue. Because the whole new state is computed first and written once, a failed operation cannot leave currency deducted without the upgrade.
 
 ## 8. Power-ups and inventory
 
@@ -201,15 +195,15 @@ Required power-ups and expected behavior:
 | Overdrive | Temporary configured stat multipliers and stacking rules |
 | Emergency Warp | Safe reposition or brief defensive window |
 
-Flow: load catalogue/inventory → inspect effect → acquire via eligible server-authorized method → backend updates inventory atomically → activate in mission → validate ownership/uses/cooldown → Phaser applies effect → record usage/event → update remaining uses/cooldown. Activation does not itself create a reward claim.
+Flow: read catalogue and inventory → inspect effect → acquire via an allowed method (purchase, pickup capsule or reward) → inventory updated in one save write → activate in mission → check quantity, remaining uses and cooldown → Phaser applies the effect → record usage → update remaining uses and cooldown. Activation does not itself create a reward claim.
 
 ## 9. Wallet, reward centre and engagement
 
 ### Wallet
 
-Balances: Credits, Energy Cores, XP and VELoop Reward Coins. XP is not spendable. Show transaction and reward history with source, amount, type, timestamp, status and reference.
+Balances: Credits, Energy Cores and VELoop Reward Coins (demo currency, no real value). XP is shown separately and is not spendable. Show transaction and reward history with source, amount, type, timestamp and reference.
 
-Illustrative starting economy values from the assignment:
+Illustrative starting economy values from the assignment (initial examples, not final rates; actual values live in `frontend/src/config/economy.js`):
 - Standard mission completion: 100 Credits
 - Normal enemy: 2 Credits
 - Elite enemy: 10 Credits
@@ -217,171 +211,121 @@ Illustrative starting economy values from the assignment:
 - Daily mission: 150 Credits
 - Three-star bonus: 50 Credits
 
-These are initial examples, not final commercial rates. Server-controlled configuration determines actual rates.
-
 ### Daily missions and login streak
 
-At least three daily mission templates (examples: destroy 30 enemies, complete two missions, defeat one elite, use power-up three times, or complete without losing all health). Track progress and claim once per server-defined period. Login streak records current streak, last eligible claim, claim history, next reward and reset rules. Device clock changes must not enable repeat claims.
+At least three daily mission templates (examples: destroy 30 enemies, complete two missions, defeat one elite, use power-up three times, or complete without losing all lives). Track progress and claim once per device-local calendar day. The login streak records current and longest streak, last claim date, next reward and reset rules. A clock moved backwards does not allow repeat claims (see `DATABASE_SCHEMA.md`); this is a convenience guard, not tamper protection.
 
 ### Achievements, mission streaks and supply drops
 
-At least ten achievements with defined criteria and one-time awards. Mission streaks have explicit reset and milestone rules. Supply drops use server-side selection, defined probabilities where random, cooldowns, claim history and repeat limits.
+At least ten achievements with defined criteria and one-time awards. Mission streaks have explicit reset and milestone rules. Supply drops use defined probabilities where random, cooldowns, claim history and repeat limits, all from configuration.
 
-### Limited-time events and leaderboard
+### Limited-time event and local high scores
 
-At least one functional event with start/end time, eligibility, objective, progress and reward. Backend checks event period. Leaderboard uses validated scores, pagination and documented tie-breaking.
+At least one functional event with start/end time, eligibility, objective, progress and reward, checked against the device clock. The leaderboard is a **local high-score list** on this device, with documented tie-breaking (higher score, shorter duration, earlier time). It is not a global or validated leaderboard.
 
-## 10. Rewarded-ad state machine
+## 10. Simulated reward state machine
 
 ```mermaid
 stateDiagram-v2
   [*] --> OFFERED
-  OFFERED --> REQUESTED: player accepts
-  OFFERED --> EXPIRED: opportunity expires
-  REQUESTED --> AD_STARTED: provider starts
-  REQUESTED --> REJECTED: load failure/cancel
-  AD_STARTED --> AD_COMPLETED: provider completion callback
-  AD_STARTED --> REJECTED: cancelled/failed
-  AD_COMPLETED --> VERIFYING: send trusted event for verification
-  VERIFYING --> VERIFIED: provider verification succeeds
-  VERIFYING --> REJECTED: verification fails
-  VERIFIED --> GRANTED: backend eligibility and caps pass
-  VERIFIED --> REJECTED: eligibility/cap fails
+  OFFERED --> STARTED: player accepts
+  OFFERED --> EXPIRED: dialog closed or run ends
+  STARTED --> COMPLETED: demo clip finishes
+  STARTED --> CANCELLED: player cancels or clip fails
+  COMPLETED --> GRANTED: limits pass, reward applied once
+  COMPLETED --> CANCELLED: limit already used
   GRANTED --> [*]
-  REJECTED --> [*]
+  CANCELLED --> [*]
   EXPIRED --> [*]
 ```
 
-Placements: `REVIVE`, `DOUBLE_SCORE`, `DOUBLE_CREDITS`, `POWER_UP`, `DAILY_BONUS` (additional mission reward can be a configured subtype/placement). Centralize identifiers. Keep ad state separate from gameplay state.
+Placements: `CONTINUE`, `DOUBLE_SCORE`, `DOUBLE_CREDITS`, `POWER_UP`, `DAILY_BONUS` (an additional mission reward can be a configured subtype). Centralize identifiers. Keep reward state separate from gameplay state.
 
-Provider abstraction should support a real provider adapter and a clearly labelled local simulated adapter. The provider's actual trusted server-side verification mechanism must be used in production. A frontend click, local timer or untrusted callback is not proof of completion.
+A reward adapter interface isolates the reward source. The only implementation is a **local simulated adapter**, always labelled "Demo reward — no real ad". It performs no verification: a click or timer is not proof of anything, and it is not an ad network. A real rewarded-ad integration would need a trusted server and is out of scope.
 
-Example limits in the assignment are tuning examples: maximum five rewarded ads/session, eight/hour, ten/day, 30 seconds minimum interval; maximum one revive, one double-score and one double-Credits claim per eligible mission by default. Actual settings are server-configured. Never show ads during combat or make ads compulsory.
+Example limits are tuning examples: one continuation, one double-score and one double-Credits per mission run by default. Actual settings live in config. Never show rewards during combat or make them compulsory.
 
 ## 11. Profile, history and settings
 
-Profile displays player stats, best scores, mission history, selected/unlocked ships, persistent progress, wallet/inventory and achievement progress. Audio settings independently control background music, sound effects and master volume; persist preferences. Help pages explain gameplay instructions and controls.
+Profile displays player stats, best scores, mission history, selected/unlocked ships, wallet/inventory and achievement progress. Audio settings independently control background music, sound effects and master volume and are persisted in `sso.v1.settings`. Help pages explain gameplay instructions and controls. Settings also expose Reset local progress (confirmed) and, optionally, save export/import.
 
-## 12. Admin and analytics branch
+## 12. Local data management (replaces the admin branch)
 
 ```mermaid
 flowchart TD
-  LOGIN[Admin login] --> AUTH{JWT valid and ADMIN role?}
-  AUTH -- No --> DENY[403 / deny access]
-  AUTH -- Yes --> PANEL[Admin dashboard]
-  PANEL --> CONFIG[Economy configuration]
-  PANEL --> LIMITS[Reward limits and ad settings]
-  PANEL --> AUDIT[Reward/ad audit]
-  PANEL --> METRICS[Analytics]
-  CONFIG --> VALIDATE[Validate change and record actor/time]
-  LIMITS --> VALIDATE
-  VALIDATE --> SAVE[Persist versioned configuration]
-  AUDIT --> FILTER[Filter opportunities, verification, grants, rejects and ledger]
-  METRICS --> AGG[Aggregate recorded events and transactions]
+  LOAD[App start] --> READ[Read keys sso.v1.*]
+  READ --> PARSE{Parse OK?}
+  PARSE -- No --> BAD[Do not overwrite; offer reset or export]
+  PARSE -- Yes --> VER{schemaVersion known?}
+  VER -- Older --> MIG[Run migrations in order]
+  VER -- Newer --> LOCK[Refuse to overwrite; show message]
+  VER -- Current --> SAN[Sanitize: clamp numbers, drop unknown IDs, cap arrays]
+  MIG --> SAN
+  SAN --> READY[State ready]
+  READY --> CHANGE[Meaningful change]
+  CHANGE --> COMPUTE[Compute full new state in memory]
+  COMPUTE --> WRITE[One setItem in try/catch]
+  WRITE -- Fails --> FALL[Keep in-memory state and warn: progress not saved]
 ```
 
-Audit should cover ad opportunities, completed/failed/rejected ads, revive requests/completions, double-score and double-Credits requests, power-up reward usage, Credits granted/spent and average reward per user.
+There is no admin role, economy console, audit panel or analytics backend. Economy tuning is done by editing source configuration. Any "statistics" shown to the player are computed from their own saved history.
 
-Metrics include ad completion rate, revive conversion, double-score and double-Credits conversion, average rewards/player, currency sources/sinks, mission duration, missions/session, progression and power-up usage. Calculate from persisted events/ledger data; do not fabricate values.
+## 13. Route map and internal services
 
-## 13. REST API catalogue
+### Routes (React Router)
 
-Routes below follow the assignment's suggested contracts. Path parameter syntax is shown with `{}` for Spring MVC; adapt naming consistently if the implementation differs.
-
-### Authentication
-| Method | Route | Purpose | Auth |
-|---|---|---|---|
-| POST | `/api/auth/register` | Create account/profile | Public |
-| POST | `/api/auth/login` | Authenticate and issue token | Public |
-| POST | `/api/auth/logout` | End client/server session or revoke refresh token | Auth |
-| GET | `/api/auth/me` | Current user/session | Auth |
-
-### Player
-| Method | Route | Purpose |
+| Route | Purpose | Guard |
 |---|---|---|
-| GET | `/api/player/profile` | Player profile and stats |
-| GET | `/api/player/progress` | Level, XP, sector and mission progression |
-| GET | `/api/player/inventory` | Power-up inventory |
-| GET | `/api/player/history` | Mission history |
+| `/` | Redirect to dashboard or sign-up | None |
+| `/signup` | Create local demo profile | Redirect to dashboard if a profile exists |
+| `/dashboard` | Player dashboard and wallet strip | Profile required |
+| `/campaign` | Sector and mission selection | Profile required |
+| `/mission/:missionId/prepare` | Mission preparation | Profile required; mission not locked |
+| `/play/:missionId` | Phaser game host | Profile required; valid prepared run |
+| `/hangar` | Ships and upgrades | Profile required |
+| `/powerups` | Power-up collection | Profile required |
+| `/daily` | Daily missions, streak and rewards | Profile required |
+| `/achievements` | Achievements | Profile required |
+| `/scores` | Local high scores | Profile required |
+| `/wallet` | Wallet and reward history | Profile required |
+| `/profile` | Profile and mission history | Profile required |
+| `/settings` | Audio, motion, reset | None |
+| `/help` | Gameplay instructions | None |
 
-All require player authentication.
+Because the site is a static Vite build, Vercel needs a `vercel.json` rewrite to `index.html` so these deep links work on refresh. Mission IDs in URLs are validated against the catalogue; unknown or locked IDs redirect to the campaign.
 
-### Missions and sessions
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/api/missions` | Mission catalogue and player states |
-| GET | `/api/missions/{missionId}` | Mission detail |
-| POST | `/api/games/start` | Validate and create unique session |
-| POST | `/api/games/{sessionId}/complete` | Submit result for validation/finalization |
-| POST | `/api/games/{sessionId}/claim` | Claim eligible standard result reward |
-| GET | `/api/games/history` | Session history |
+### Internal service functions (illustrative names)
 
-### Ships
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/api/ships` | Catalogue |
-| GET | `/api/ships/owned` | Player ownership and upgrades |
-| POST | `/api/ships/{shipId}/select` | Select owned ship |
-| POST | `/api/ships/{shipId}/upgrade` | Purchase upgrade |
-| POST | `/api/ships/{shipId}/unlock` | Unlock eligible ship |
+| Service | Responsibilities |
+|---|---|
+| `storage` | `loadSave`, `writeSave`, `loadSettings`, `writeSettings`, `loadRun`, `writeRun`, `clearRun`, `resetProgress`, validation and migration |
+| `economy` | `canAfford`, `applyDebit`, `applyCredit`, `buildTransaction`, `levelFromXp` |
+| `missions` | `getMissionState`, `computeResult`, `finalizeRun` |
+| `hangar` | `selectShip`, `upgradeShip`, `unlockShip` |
+| `powerups` | `acquirePowerUp`, `consumePowerUp` |
+| `engagement` | `rolloverDaily`, `claimDaily`, `claimStreak`, `updateAchievements`, `claimAchievement`, `claimSupplyDrop`, `updateEvent` |
+| `rewards` | `requestContinue`, `requestBonus`, `logRewardEntry`; wraps the simulated adapter |
 
-### Power-ups and economy
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/api/powerups` | Power-up catalogue |
-| POST | `/api/powerups/{powerUpId}/acquire` | Acquire eligible item |
-| POST | `/api/games/{sessionId}/powerups/use` | Validate and consume/use item |
-| GET | `/api/economy/config` | Current public economy settings |
-| GET | `/api/wallet/balance` | Authoritative balances |
-| GET | `/api/wallet/history` | Wallet ledger |
-| GET | `/api/rewards/history` | Reward history |
+These are internal JavaScript modules, not network endpoints. Every function returns a result or error object and never fabricates success when a write fails.
 
-### Rewarded ads
-| Method | Route | Purpose |
-|---|---|---|
-| POST | `/api/rewards/ad/opportunity` | Create eligible placement opportunity |
-| POST | `/api/rewards/ad/verify` | Verify provider event |
-| POST | `/api/rewards/ad/claim` | Grant verified eligible reward |
-| POST | `/api/games/{sessionId}/revive/request` | Create revive request |
-| POST | `/api/games/{sessionId}/revive/verify` | Verify and restore checkpoint |
-| POST | `/api/games/{sessionId}/double-score/request` | Request score bonus |
-| POST | `/api/games/{sessionId}/double-score/verify` | Verify score bonus |
-| POST | `/api/games/{sessionId}/double-credits/request` | Request Credits bonus |
-| POST | `/api/games/{sessionId}/double-credits/verify` | Verify Credits bonus |
+## 14. Game events
 
-### Engagement
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/api/daily-missions` | Current daily tasks |
-| POST | `/api/daily-missions/{missionId}/claim` | Claim completed task |
-| GET | `/api/achievements` | Achievement progress |
-| GET | `/api/leaderboard` | Validated ranking |
-| GET | `/api/events` | Active events |
-| GET | `/api/events/{eventId}/progress` | Player event progress |
+An internal event bridge between Phaser and React (and the engagement service) carries events such as:
+`run_started`, `mission_started`, `enemy_defeated`, `boss_defeated`, `pickup_collected`, `life_lost`, `game_over`, `continue_used`, `mission_completed`, `mission_failed`, `ship_selected`, `ship_upgraded`, `powerup_used`, `reward_granted`, `daily_mission_completed`, `achievement_unlocked`.
 
-### Admin (proposed extension)
-`GET /api/admin/economy/config`, `PUT /api/admin/economy/config/{key}`, `GET /api/admin/rewards/audit`, `GET /api/admin/ads/metrics`, `GET /api/admin/economy/metrics`. Require ADMIN role and audit all changes. These exact admin route names are proposed because the assignment specifies admin capabilities, not exact paths.
-
-For every endpoint document request/response DTOs, auth requirement, validation, error responses and rate limits. Use consistent HTTP statuses (`400` validation, `401` unauthenticated, `403` unauthorized, `404` missing resource, `409` duplicate/state conflict, `429` rate limit, `5xx` server failure).
-
-## 14. Analytics event names
-
-Track events such as:
-`game_started`, `mission_started`, `mission_completed`, `mission_failed`, `boss_defeated`, `ship_selected`, `ship_upgraded`, `powerup_used`, `revive_requested`, `revive_completed`, `double_score_requested`, `double_score_completed`, `double_credits_requested`, `double_credits_completed`, `ad_opportunity_created`, `ad_completed`, `reward_granted`, `reward_rejected`, `daily_mission_completed`, `achievement_unlocked`.
-
-Record only information needed for validation, product analytics, economy management and debugging.
+These events drive daily-mission and achievement progress and UI feedback. They are **not** sent to any analytics service and are not persisted as an event log; only the resulting progress is saved.
 
 ## 15. Error and recovery rules
 
-- Network/API failure must not fabricate wallet or progression success.
-- Retry-safe operations use idempotency keys; UI disables duplicate submission while pending.
-- An expired session cannot claim rewards.
-- A failed/cancelled/expired ad grants nothing and does not consume an unused revive.
-- A rejected reward is recorded with a reason suitable for audit.
-- A purchase failure rolls back wallet and item changes.
-- A restart creates a new valid run; a finalized run is immutable for reward claims.
-- A player cannot read or mutate another player's data by changing a URL identifier.
+- A failed `localStorage` write must not fabricate wallet or progression success; show a warning and keep the in-memory state.
+- Disable duplicate submission in the UI while a save or claim is pending.
+- A finalized run cannot grant rewards again; restart creates a new run.
+- A cancelled or failed simulated reward grants nothing and does not consume an unused continuation.
+- A purchase either completes fully (one write) or changes nothing.
+- Unknown mission, ship or power-up IDs found in the URL or the save are rejected or dropped.
+- Refreshing during a run offers Resume from checkpoint or Abandon; completed progress is never lost.
+- Handle blocked or full storage and corrupt data as described in `DATABASE_SCHEMA.md`.
 
 ## 16. Test and acceptance path
 
-Verify the end-to-end sequence: register/login → dashboard → select ship → start eligible mission → combat controls and collisions → objectives/waves/boss → complete or fail → validated result → wallet/ledger update → optional ad verification → hangar upgrade → mission unlock persists after refresh. Repeat critical claims to confirm duplicate rejection. Test admin role boundaries, mobile touch and desktop keyboard controls. The demo must label simulated ads if no production provider has been configured.
+Verify the end-to-end sequence: Sign Up (local profile) → dashboard → select ship → start eligible mission → combat controls, shooting, collisions, shields and lives → objectives/waves/boss → complete or reach Game Over → result, wallet and transaction update → Retry or reward-based continuation (both paths and the cancel path) → optional simulated bonus → hangar upgrade → mission unlock and wallet persist after a page refresh. Repeat critical claims (daily, achievement, continue) to confirm duplicates are rejected. Test corrupt and missing `localStorage` data, Reset local progress, mobile touch and desktop keyboard controls, a Vercel deep-link refresh, and a production `npm run build`. The demo must label simulated rewards as demo.
