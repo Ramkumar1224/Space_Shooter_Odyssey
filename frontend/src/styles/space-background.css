@@ -1,0 +1,237 @@
+
+.space-background {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(15, 49, 75, 0.18), transparent 55%);
+}
+
+/* Atmospheric cyan and blue glow */
+.space-background__nebula {
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(ellipse at 15% 25%, rgba(0, 210, 230, 0.09), transparent 32%),
+    radial-gradient(ellipse at 85% 65%, rgba(36, 83, 160, 0.12), transparent 35%),
+    radial-gradient(ellipse at 50% 100%, rgba(0, 140, 170, 0.07), transparent 40%);
+  filter: blur(35px);
+  animation: nebulaDrift 24s ease-in-out infinite alternate;
+}
+
+/* First star layer */
+.space-background__stars {
+  position: absolute;
+  inset: -50%;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(1px 1px at 10% 20%, #ffffff 90%, transparent),
+    radial-gradient(1px 1px at 25% 65%, #9beaff 90%, transparent),
+    radial-gradient(2px 2px at 40% 35%, #ffffff 90%, transparent),
+    radial-gradient(1px 1px at 55% 80%, #ffffff 90%, transparent),
+    radial-gradient(1px 1px at 70% 15%, #9beaff 90%, transparent),
+    radial-gradient(2px 2px at 85% 55%, #ffffff 90%, transparent),
+    radial-gradient(1px 1px at 95% 90%, #ffffff 90%, transparent);
+  background-size: 420px 420px;
+  animation: starDrift 100s linear infinite;
+}
+
+/* Second star layer */
+.space-background__stars--second {
+  opacity: 0.3;
+  background-size: 270px 270px;
+  animation: starDrift 65s linear infinite reverse;
+}
+
+/* Floating asteroids */
+.space-asteroid {
+  position: absolute;
+  display: block;
+  border-radius: 42% 58% 55% 45% / 48% 42% 58% 52%;
+  background:
+    radial-gradient(circle at 28% 30%, rgba(210, 225, 230, 0.75) 0 5%, transparent 7%),
+    radial-gradient(circle at 68% 65%, rgba(15, 27, 38, 0.85) 0 9%, transparent 11%),
+    radial-gradient(circle at 42% 72%, rgba(15, 25, 35, 0.75) 0 6%, transparent 8%),
+    radial-gradient(circle at 35% 30%, #778b98, #344451 55%, #111e2b);
+  border: 1px solid rgba(180, 220, 230, 0.13);
+  box-shadow:
+    inset -7px -8px 12px rgba(0, 0, 0, 0.55),
+    0 0 14px rgba(0, 210, 230, 0.08);
+  opacity: 0.48;
+}
+
+.asteroid-one {
+  width: 25px;
+  height: 22px;
+  top: 18%;
+  left: 12%;
+  animation: asteroidFloatOne 28s ease-in-out infinite;
+}
+
+.asteroid-two {
+  width: 15px;
+  height: 13px;
+  top: 65%;
+  left: 82%;
+  animation: asteroidFloatTwo 34s ease-in-out infinite;
+}
+
+.asteroid-three {
+  width: 19px;
+  height: 17px;
+  top: 82%;
+  left: 28%;
+  animation: asteroidFloatThree 38s ease-in-out infinite;
+}
+
+.asteroid-four {
+  width: 12px;
+  height: 11px;
+  top: 32%;
+  left: 72%;
+  animation: asteroidFloatOne 32s ease-in-out infinite reverse;
+}
+
+.asteroid-five {
+  width: 21px;
+  height: 18px;
+  top: 48%;
+  left: 45%;
+  animation: asteroidFloatTwo 42s ease-in-out infinite reverse;
+}
+
+/* Animations */
+@keyframes starDrift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-180px, 120px, 0);
+  }
+}
+
+@keyframes nebulaDrift {
+  from {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(2%, 2%, 0) scale(1.08);
+  }
+}
+
+@keyframes asteroidFloatOne {
+  0%, 100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(55px, -35px) rotate(160deg);
+  }
+}
+
+@keyframes asteroidFloatTwo {
+  0%, 100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(-45px, 30px) rotate(-130deg);
+  }
+}
+
+@keyframes asteroidFloatThree {
+  0%, 100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(35px, -45px) rotate(180deg);
+  }
+}
+
+/* Mobile performance */
+@media (max-width: 650px) {
+  .space-background__nebula {
+    filter: blur(24px);
+  }
+
+  .space-asteroid {
+    opacity: 0.32;
+  }
+}
+
+/* Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .space-background *,
+  .space-background {
+    animation: none !important;
+  }
+}
+/* =====================================
+   SECTOR 01 — THE LOST GALAXY
+===================================== */
+
+.space-background--lost-galaxy {
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(35, 55, 115, 0.25), transparent 60%),
+    #050817;
+}
+
+.space-background--lost-galaxy .space-background__nebula {
+  background:
+    radial-gradient(ellipse at 15% 25%, rgba(55, 80, 220, 0.19), transparent 35%),
+    radial-gradient(ellipse at 85% 65%, rgba(130, 50, 190, 0.17), transparent 38%),
+    radial-gradient(ellipse at 50% 100%, rgba(0, 150, 210, 0.12), transparent 40%);
+}
+
+/* =====================================
+   SECTOR 02 — ASTEROID STORM
+===================================== */
+
+.space-background--asteroid-storm {
+  background:
+    radial-gradient(ellipse at 50% 15%, rgba(130, 65, 20, 0.22), transparent 60%),
+    #100B09;
+}
+
+.space-background--asteroid-storm .space-background__nebula {
+  background:
+    radial-gradient(ellipse at 15% 25%, rgba(220, 105, 30, 0.18), transparent 35%),
+    radial-gradient(ellipse at 85% 65%, rgba(150, 65, 20, 0.2), transparent 38%),
+    radial-gradient(ellipse at 50% 100%, rgba(190, 110, 35, 0.12), transparent 40%);
+}
+
+.space-background--asteroid-storm .space-asteroid {
+  opacity: 0.8;
+  border-color: rgba(220, 150, 95, 0.3);
+  box-shadow:
+    inset -7px -8px 12px rgba(0, 0, 0, 0.65),
+    0 0 18px rgba(220, 110, 45, 0.16);
+}
+
+/* =====================================
+   SECTOR 03 — ALIEN INVASION
+===================================== */
+
+.space-background--alien-invasion {
+  background:
+    radial-gradient(ellipse at 50% 15%, rgba(90, 25, 115, 0.25), transparent 60%),
+    #0B0713;
+}
+
+.space-background--alien-invasion .space-background__nebula {
+  background:
+    radial-gradient(ellipse at 15% 25%, rgba(155, 35, 190, 0.2), transparent 35%),
+    radial-gradient(ellipse at 85% 65%, rgba(205, 35, 75, 0.17), transparent 38%),
+    radial-gradient(ellipse at 50% 100%, rgba(90, 30, 160, 0.16), transparent 40%);
+}
+
+.space-background--alien-invasion .space-background__stars {
+  background-image:
+    radial-gradient(1px 1px at 10% 20%, #ffffff 90%, transparent),
+    radial-gradient(1px 1px at 25% 65%, #e7aaff 90%, transparent),
+    radial-gradient(2px 2px at 40% 35%, #ffffff 90%, transparent),
+    radial-gradient(1px 1px at 55% 80%, #ff8caa 90%, transparent),
+    radial-gradient(1px 1px at 70% 15%, #d8a0ff 90%, transparent),
+    radial-gradient(2px 2px at 85% 55%, #ffffff 90%, transparent),
+    radial-gradient(1px 1px at 95% 90%, #ff9cbb 90%, transparent);
+}
