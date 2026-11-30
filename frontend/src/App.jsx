@@ -5,6 +5,7 @@ import { usePlayer } from "./context/PlayerContext";
 import PhaserGame from "./components/PhaserGame";
 import VeloopIntro from "./components/VeloopIntro";
 import SpaceBackground from "./components/SpaceBackground";
+import GuestProfileSetup from "./components/GuestProfileSetup";
 
 const menuItems = [
   { id: "profile", icon: "👤", label: "Player Profile" },
@@ -159,21 +160,36 @@ function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [purchaseMessage, setPurchaseMessage] = useState("");
 
-  const {
-    player,
-    updateProfile,
-    addCredits,
-    addXP,
-    spendCredits
-  } = usePlayer();
+ const {
+  player,
+  loading,
+  hasGuest,
+  updateProfile,
+  addCredits,
+  addXP,
+  spendCredits
+} = usePlayer();
 
-  if (showIntro) {
-    return (
-      <VeloopIntro
-        onComplete={() => setShowIntro(false)}
-      />
-    );
-  }
+ if (loading) {
+  return (
+    <div className="guest-loading">
+      <h2>SPACE SHOOTER ODYSSEY</h2>
+      <p>CONNECTING TO GALAXY...</p>
+    </div>
+  );
+}
+
+if (!hasGuest) {
+  return <GuestProfileSetup />;
+}
+
+if (showIntro) {
+  return (
+    <VeloopIntro
+      onComplete={() => setShowIntro(false)}
+    />
+  );
+}
 
   const currentXP = player.xp || 0;
   const currentLevel = player.level || 1;
@@ -302,27 +318,22 @@ function App() {
 
               <label htmlFor="pilotName">Player Username</label>
 
-              <input
-                id="pilotName"
-                className="profile-input"
-                value={player.username || ""}
-                onChange={(e) =>
-                  updateProfile({ username: e.target.value })
-                }
-                maxLength={20}
-              />
+            <input
+  id="pilotName"
+  className="profile-input"
+  value={player.username || ""}
+  readOnly
+  maxLength={20}
+/>
 
               <label htmlFor="pilotRank">Pilot Name</label>
-
-              <input
-                id="pilotRank"
-                className="profile-input"
-                value={player.pilotName || ""}
-                onChange={(e) =>
-                  updateProfile({ pilotName: e.target.value })
-                }
-                maxLength={20}
-              />
+<input
+  id="pilotRank"
+  className="profile-input"
+  value={player.pilotName || ""}
+  readOnly
+  maxLength={20}
+/>
             </div>
 
             <div className="profile-achievements">

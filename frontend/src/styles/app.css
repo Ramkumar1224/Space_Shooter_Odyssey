@@ -3098,3 +3098,211 @@ button {
     aspect-ratio: 4 / 3;
   }
 }
+
+/* =================================
+   SPACE SHOOTER - GUEST SETUP
+================================= */
+
+.guest-setup {
+  min-height: 100vh;
+  width: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 30px 20px;
+  background:
+    radial-gradient(ellipse at 15% 20%, rgba(0, 145, 255, 0.25), transparent 35%),
+    radial-gradient(ellipse at 85% 75%, rgba(145, 45, 255, 0.25), transparent 40%),
+    radial-gradient(ellipse at 50% 50%, #10152f, #050713 75%);
+}
+
+/* Star field */
+.guest-setup::before {
+  content: "";
+  position: absolute;
+  inset: -50%;
+  z-index: -1;
+  background-image:
+    radial-gradient(2px 2px at 40px 60px, #fff, transparent),
+    radial-gradient(2px 2px at 120px 180px, #8edfff, transparent),
+    radial-gradient(1px 1px at 220px 90px, #fff, transparent),
+    radial-gradient(2px 2px at 320px 250px, #c9a5ff, transparent),
+    radial-gradient(1px 1px at 450px 150px, #fff, transparent),
+    radial-gradient(2px 2px at 550px 350px, #8edfff, transparent);
+  background-size: 600px 400px;
+  animation: starDrift 70s linear infinite;
+}
+
+/* Floating asteroids */
+.guest-setup::after {
+  content: "";
+  position: absolute;
+  width: 85px;
+  height: 85px;
+  top: 12%;
+  right: 12%;
+  border-radius: 35% 55% 45% 40%;
+  z-index: -1;
+  background: linear-gradient(135deg, #777b9a, #292e4c 55%, #11152b);
+  box-shadow:
+    inset -12px -10px 20px rgba(0, 0, 0, 0.6),
+    inset 8px 8px 15px rgba(255, 255, 255, 0.12),
+    0 0 30px rgba(87, 128, 255, 0.2);
+  transform: rotate(35deg);
+  animation: asteroidFloat 12s ease-in-out infinite;
+}
+
+/* Setup card */
+.guest-setup-card {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 440px;
+  padding: 42px 36px;
+  border: 1px solid rgba(117, 173, 255, 0.35);
+  border-radius: 24px;
+  background: rgba(10, 15, 38, 0.82);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow:
+    0 0 50px rgba(0, 119, 255, 0.16),
+    0 0 100px rgba(132, 57, 255, 0.12),
+    inset 0 0 25px rgba(255, 255, 255, 0.025);
+  color: #fff;
+  text-align: center;
+}
+
+.guest-setup-card h1 {
+  font-size: clamp(25px, 5vw, 32px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  line-height: 1.3;
+  margin-bottom: 12px;
+  background: linear-gradient(90deg, #5de0ff, #a68aff, #ff75d8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 0 25px rgba(91, 177, 255, 0.15);
+}
+
+.guest-setup-card > p {
+  color: #aab7d8;
+  font-size: 14px;
+  margin-bottom: 28px;
+}
+
+.guest-setup-card form {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 10px;
+}
+
+.guest-setup-card label {
+  color: #d9e6ff;
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.guest-setup-card input {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 11px;
+  border: 1px solid rgba(124, 159, 225, 0.3);
+  outline: none;
+  background: rgba(20, 29, 60, 0.85);
+  color: #fff;
+  font-size: 14px;
+  transition: 0.25s ease;
+}
+
+.guest-setup-card input::placeholder {
+  color: #7583a9;
+}
+
+.guest-setup-card input:focus {
+  border-color: #5bdcff;
+  box-shadow: 0 0 15px rgba(65, 194, 255, 0.2);
+}
+
+.guest-setup-card button {
+  width: 100%;
+  padding: 15px;
+  margin-top: 18px;
+  border: none;
+  border-radius: 11px;
+  background: linear-gradient(100deg, #168cff, #754aff, #c34cff);
+  color: white;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  box-shadow: 0 5px 25px rgba(93, 92, 255, 0.3);
+}
+
+.guest-setup-card button:hover:not(:disabled) {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 30px rgba(93, 140, 255, 0.5);
+}
+
+.guest-setup-card button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.guest-setup-card .guest-error {
+  color: #ff777f;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+.guest-setup-card .guest-note {
+  color: #8392b8;
+  font-size: 11px;
+  margin-top: 22px;
+  margin-bottom: 0;
+}
+
+/* Animations */
+@keyframes starDrift {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-400px);
+  }
+}
+
+@keyframes asteroidFloat {
+  0%, 100% {
+    transform: translateY(0) rotate(35deg);
+  }
+  50% {
+    transform: translateY(35px) rotate(65deg);
+  }
+}
+
+/* Mobile */
+@media (max-width: 480px) {
+  .guest-setup {
+    padding: 20px 15px;
+  }
+
+  .guest-setup-card {
+    padding: 32px 23px;
+    border-radius: 19px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guest-setup::before,
+  .guest-setup::after {
+    animation: none;
+  }
+}
+

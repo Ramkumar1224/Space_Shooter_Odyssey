@@ -1,16 +1,21 @@
 
 const STORAGE_KEY = "space_odyssey_player";
+const GUEST_ID_KEY = "space_odyssey_guest_id";
 
 const defaultPlayer = {
-  username: "Space Pilot",
-  pilotName: "Rookie",
+  username: "",
+  pilotName: "",
   level: 1,
   xp: 0,
-  credits: 1250,
-  missionsCompleted: 8,
+  credits: 0,
+  missionsCompleted: 0,
+  enemiesDestroyed: 0,
+  totalScore: 0,
   dailyAdDate: "",
   dailyAdCount: 0,
   claimedLevelRewards: [],
+  purchasedShips: ["Nova Fighter"],
+  completedMissionIds: []
 };
 
 export function getPlayer() {
@@ -20,29 +25,15 @@ export function getPlayer() {
     if (savedPlayer) {
       const parsedPlayer = JSON.parse(savedPlayer);
 
-      const savedLevel = Number.isFinite(parsedPlayer.level)
-        ? parsedPlayer.level
-        : 1;
-
       const savedXP = Number.isFinite(parsedPlayer.xp)
         ? parsedPlayer.xp
-        : Math.max(0, (savedLevel - 1) * 100);
-
-      const claimedRewards = Array.isArray(
-        parsedPlayer.claimedLevelRewards
-      )
-        ? parsedPlayer.claimedLevelRewards
-        : Array.from(
-            { length: Math.floor(savedLevel / 10) },
-            (_, index) => (index + 1) * 10
-          );
+        : 0;
 
       return {
         ...defaultPlayer,
         ...parsedPlayer,
         xp: savedXP,
-        level: Math.floor(savedXP / 100) + 1,
-        claimedLevelRewards: claimedRewards,
+        level: Math.floor(savedXP / 100) + 1
       };
     }
   } catch (error) {
@@ -60,7 +51,21 @@ export function savePlayer(player) {
   }
 }
 
+export function getGuestId() {
+  return localStorage.getItem(GUEST_ID_KEY);
+}
+
+export function saveGuestId(guestId) {
+  localStorage.setItem(GUEST_ID_KEY, guestId);
+}
+
+export function clearGuestId() {
+  localStorage.removeItem(GUEST_ID_KEY);
+}
+
 export function resetPlayer() {
   localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(GUEST_ID_KEY);
+
   return { ...defaultPlayer };
 }

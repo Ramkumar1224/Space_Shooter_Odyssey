@@ -7,42 +7,178 @@ import {
   useCallback
 } from "react";
 
-import { getPlayer, savePlayer } from "../services/playerStorage";
+import {
+  getPlayer,
+  savePlayer,
+  getGuestId,
+  saveGuestId,
+  clearGuestId,
+  resetPlayer
+} from "../services/playerStorage";
+
+import {
+  createGuest as createGuestApi,
+  getGuest,
+  saveProgress
+} from "../services/playerApi";
 
 const PlayerContext = createContext(null);
 
 function getTodayDate() {
   const date = new Date();
-
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
-
   return `${year}-${month}-${day}`;
 }
 
-function getInitialPlayer() {
-  const savedPlayer = getPlayer() || {};
-
-  return {
-    ...savedPlayer,
-    credits: savedPlayer.credits || 0,
-    xp: savedPlayer.xp || 0,
-    level: savedPlayer.level || 1,
-    missionsCompleted: savedPlayer.missionsCompleted || 0,
-    enemiesDestroyed: savedPlayer.enemiesDestroyed || 0,
-    purchasedShips: Array.isArray(savedPlayer.purchasedShips)
-      ? savedPlayer.purchasedShips
-      : ["Nova Fighter"]
-  };
-}
+const defaultPlayer = {
+  username: "",
+  pilotName: "",
+  credits: 0,
+  xp: 0,
+  level: 1,
+  missionsCompleted: 0,
+  enemiesDestroyed: 0,
+  totalScore: 0,
+  purchasedShips: ["Nova Fighter"],
+  completedMissionIds: [],
+  claimedLevelRewards: [],
+  dailyAdDate: "",
+  dailyAdCount: 0
+};
 
 export function PlayerProvider({ children }) {
-  const [player, setPlayer] = useState(getInitialPlayer);
+  const [player, setPlayer] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [hasGuest, setHasGuest] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    savePlayer(player);
+    let active = true;
+
+    async function loadGuest() {
+      const guestId = getGuestId();
+
+      if (!guestId) {
+        if (active) {
+          setLoading(false);
+          setHasGuest(false);
+        }
+        return;
+      }
+
+      try {
+        const serverPlayer = await getGuest(guestId);
+        const localPlayer = getPlayer();
+
+        const loadedPlayer = {
+          ...defaultPlayer,
+          ...localPlayer,
+          ...serverPlayer,
+         purchasedShips: Array.isArray(serverPlayer.purchasedShips)
+  ? [...new Set(["Nova Fighter", ...serverPlayer.purchasedShips])]
+  : ["Nova Fighter"],
+          completedMissionIds: Array.isArray(serverPlayer.completedMissionIds)
+            ? serverPlayer.completedMissionIds
+            : [],
+          claimedLevelRewards: Array.isArray(localPlayer.claimedLevelRewards)
+            ? localPlayer.claimedLevelRewards
+            : []
+        };
+
+        if (active) {
+          setPlayer(loadedPlayer);
+          setHasGuest(true);
+          savePlayer(loadedPlayer);
+        }
+      } catch (err) {
+        if (active) {
+          if (err.response?.status === 404) {
+            clearGuestId();
+            setHasGuest(false);
+            setPlayer(null);
+          } else {
+            setError("Unable to connect to the server. Please try again.");
+          }
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadGuest();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (player) {
+      savePlayer(player);
+    }
   }, [player]);
+
+  // Automatically save game progress to PostgreSQL.
+  useEffect(() => {
+    if (loading || !hasGuest || !player) return;
+
+    const guestId = getGuestId();
+
+    if (!guestId) return;
+
+    const timeoutId = setTimeout(async () => {
+      try {
+        await saveProgress(guestId, {
+          credits: player.credits,
+          xp: player.xp,
+          level: player.level,
+          missionsCompleted: player.missionsCompleted,
+          enemiesDestroyed: player.enemiesDestroyed,
+          totalScore: player.totalScore,
+          purchasedShips: player.purchasedShips || ["Nova Fighter"],
+          completedMissionIds: player.completedMissionIds || []
+        });
+      } catch (err) {
+        console.error("Unable to save game progress:", err);
+      }
+    }, 700);
+
+    return () => clearTimeout(timeoutId);
+  }, [player, loading, hasGuest]);
+
+  const createGuest = useCallback(async (username, pilotName) => {
+    setError("");
+
+    try {
+      const serverPlayer = await createGuestApi(username, pilotName);
+
+      resetPlayer();
+      saveGuestId(serverPlayer.guestId);
+
+      const newPlayer = {
+        ...defaultPlayer,
+        ...serverPlayer
+      };
+
+      setPlayer(newPlayer);
+      setHasGuest(true);
+
+      return newPlayer;
+    } catch (err) {
+      const message =
+        err.response?.data?.detail ||
+        err.response?.data?.message ||
+        err.response?.data?.title ||
+        "Unable to create guest profile. Please try again.";
+
+      setError(message);
+      throw err;
+    }
+  }, []);
 
   function updateProfile(details) {
     setPlayer((current) => ({
@@ -66,14 +202,9 @@ export function PlayerProvider({ children }) {
     setPlayer((current) => {
       const oldXP = current.xp || 0;
       const newXP = oldXP + amount;
-
       const oldLevel = Math.floor(oldXP / 100) + 1;
       const newLevel = Math.floor(newXP / 100) + 1;
-
-      const claimedRewards = [
-        ...(current.claimedLevelRewards || [])
-      ];
-
+      const claimedRewards = [...(current.claimedLevelRewards || [])];
       let bonusCredits = 0;
 
       for (
@@ -99,8 +230,7 @@ export function PlayerProvider({ children }) {
 
   function spendCredits(amount) {
     if (!Number.isFinite(amount) || amount <= 0) return false;
-
-    if ((player.credits || 0) < amount) return false;
+    if ((player?.credits || 0) < amount) return false;
 
     setPlayer((current) => ({
       ...current,
@@ -125,18 +255,13 @@ export function PlayerProvider({ children }) {
     setPlayer((current) => {
       const completedMissionIds = current.completedMissionIds || [];
 
-      if (completedMissionIds.includes(missionId)) {
-        return current;
-      }
+      if (completedMissionIds.includes(missionId)) return current;
 
       return {
         ...current,
         credits: (current.credits || 0) + reward,
         missionsCompleted: (current.missionsCompleted || 0) + 1,
-        completedMissionIds: [
-          ...completedMissionIds,
-          missionId
-        ]
+        completedMissionIds: [...completedMissionIds, missionId]
       };
     });
 
@@ -148,9 +273,7 @@ export function PlayerProvider({ children }) {
 
     setPlayer((current) => {
       const watchedToday =
-        current.dailyAdDate === today
-          ? current.dailyAdCount || 0
-          : 0;
+        current.dailyAdDate === today ? current.dailyAdCount || 0 : 0;
 
       if (watchedToday >= 10) return current;
 
@@ -167,6 +290,10 @@ export function PlayerProvider({ children }) {
     <PlayerContext.Provider
       value={{
         player,
+        loading,
+        hasGuest,
+        error,
+        createGuest,
         updateProfile,
         addCredits,
         addXP,

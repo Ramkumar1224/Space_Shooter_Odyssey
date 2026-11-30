@@ -4,8 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { GAME_NAME } from '../config/game';
 
 export default function Login() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -38,10 +38,7 @@ export default function Login() {
           <input type="email" value={email} onChange={e => setEmail(e.target.value)} required
             style={{ width: '100%', padding: '10px 14px', background: 'var(--space-900)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', color: 'var(--text-primary)', fontSize: 14, marginBottom: 16 }} />
 
-          <label style={{ display: 'block', color: 'var(--text-secondary)', fontSize: 13, marginBottom: 6 }}>Password</label>
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
-            style={{ width: '100%', padding: '10px 14px', background: 'var(--space-900)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', color: 'var(--text-primary)', fontSize: 14, marginBottom: 24 }} />
-
+          
           <button type="submit" disabled={loading} style={{
             width: '100%', padding: '12px', background: 'var(--energy-cyan)', color: '#070B18', fontWeight: 700, fontSize: 15, borderRadius: 'var(--radius-control)', opacity: loading ? 0.6 : 1
           }}>{loading ? 'Signing in...' : 'Sign In'}</button>

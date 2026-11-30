@@ -6,7 +6,7 @@ import { GAME_NAME } from '../config/game';
 export default function Register() {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [password, setPassword] = useState('');
+ 
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -41,9 +41,7 @@ export default function Register() {
         {error && <div style={{ background: 'rgba(255,100,124,0.1)', border: '1px solid var(--danger)', borderRadius: 8, padding: '10px 14px', marginBottom: 16, color: 'var(--danger)', fontSize: 13 }}>{error}</div>}
 
         <form onSubmit={handleSubmit}>
-          <label style={{ display: 'block', color: 'var(--text-secondary)', fontSize: 13, marginBottom: 6 }}>Email</label>
-          <input type="email" value={email} onChange={e => setEmail(e.target.value)} required style={inputStyle} />
-
+        
           <label style={{ display: 'block', color: 'var(--text-secondary)', fontSize: 13, marginBottom: 6 }}>Display Name</label>
           <input type="text" value={displayName} onChange={e => setDisplayName(e.target.value)} required style={inputStyle} />
 
